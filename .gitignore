@@ -1,0 +1,32 @@
+# Python
+__pycache__/
+*.py[cod]
+.venv/
+backend/.venv/
+*.egg-info/
+.pytest_cache/
+.ruff_cache/
+
+# 数据与运行时产物（体积大、可重建，不进版本库）
+data/bars/
+data/runs/
+data/meta/
+*.parquet
+*.db
+*.db-wal
+*.db-shm
+
+# 前端
+frontend/node_modules/
+frontend/dist/
+.vite/
+
+# 系统与编辑器
+.DS_Store
+.idea/
+.vscode/
+*.log
+.env
+
+# 临时文件
+/tmp/
