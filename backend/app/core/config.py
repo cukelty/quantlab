@@ -1,0 +1,72 @@
+"""全局配置。
+
+约定：本项目所有路径都从 BACKEND_DIR 派生，避免硬编码绝对路径，
+方便将来整体迁移（本机 -> 服务器）。
+"""
+from __future__ import annotations
+
+from functools import lru_cache
+from pathlib import Path
+
+from pydantic import Field
+from pydantic_settings import BaseSettings, SettingsConfigDict
+
+BACKEND_DIR = Path(__file__).resolve().parents[2]
+PROJECT_DIR = BACKEND_DIR.parent
+
+
+class Settings(BaseSettings):
+    model_config = SettingsConfigDict(env_file=PROJECT_DIR / ".env", extra="ignore")
+
+    # ---- 基础 ----
+    app_name: str = "QuantLab"
+    app_version: str = "0.1.0"
+    debug: bool = True
+    cors_origins: list[str] = ["http://localhost:5173", "http://127.0.0.1:5173"]
+
+    # ---- 路径 ----
+    data_dir: Path = PROJECT_DIR / "data"
+    strategy_dir: Path = BACKEND_DIR / "strategies"
+    run_dir: Path = PROJECT_DIR / "data" / "runs"
+    db_path: Path = PROJECT_DIR / "data" / "meta" / "quantlab.db"
+
+    # ---- 数据源 ----
+    # synthetic 用于离线演示与自检；real 时走 akshare/baostock
+    default_provider: str = "auto"  # auto | synthetic | baostock | akshare
+    default_universe: str = "demo"
+    universe_sample_size: int = 30
+
+    # ---- 回测默认参数（可在前端逐次覆盖）----
+    initial_cash: float = 1_000_000.0
+    commission_rate: float = 0.00025
+    commission_min: float = 5.0
+    stamp_duty_rate: float = 0.001
+    transfer_fee_rate: float = 0.00001
+    slippage_bps: float = 5.0
+    max_volume_participation: float = 0.1
+    lot_size: int = 100
+
+    # ---- 任务执行 ----
+    max_workers: int = 2
+    task_timeout_seconds: int = 1800
+
+    # ---- 策略版本 ----
+    strategy_git_commit: bool = True
+
+    @property
+    def bars_dir(self) -> Path:
+        return self.data_dir / "bars"
+
+    def ensure_dirs(self) -> None:
+        for p in [self.data_dir, self.bars_dir, self.run_dir, self.db_path.parent, self.strategy_dir]:
+            p.mkdir(parents=True, exist_ok=True)
+
+
+@lru_cache
+def get_settings() -> Settings:
+    s = Settings()
+    s.ensure_dirs()
+    return s
+
+
+settings = get_settings()

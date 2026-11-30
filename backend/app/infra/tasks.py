@@ -1,0 +1,154 @@
+"""异步任务执行器。
+
+现在是进程内线程池实现，但它是一个**可替换的端口（Port）**：
+- 接口只有 submit / get / cancel / register
+- 将来换成 Celery / RQ / 独立 worker 服务时，只需要实现同样接口，
+  业务层（service）完全不用改。
+
+任务状态落 SQLite 的 tasks 表，前端通过轮询 task 接口拿进度。
+"""
+from __future__ import annotations
+
+import json
+import threading
+import traceback
+import uuid
+from concurrent.futures import ThreadPoolExecutor
+from dataclasses import dataclass, field
+from datetime import datetime
+from typing import Any, Callable
+
+from app.core.config import settings
+from app.infra.db import get_db
+
+Handler = Callable[["TaskContext", dict], Any]
+
+
+def _now() -> str:
+    return datetime.now().isoformat(timespec="seconds")
+
+
+class TaskCancelled(Exception):
+    pass
+
+
+@dataclass
+class TaskContext:
+    task_id: str
+    payload: dict
+    _cancel_flag: threading.Event = field(default_factory=threading.Event)
+    _last_progress: float = 0.0
+
+    def report(self, progress: float, message: str = "") -> None:
+        """上报进度（0-100），同时检查取消信号。"""
+        if self._cancel_flag.is_set():
+            raise TaskCancelled()
+        p = max(0.0, min(100.0, progress))
+        # 每 0.5% 才写库，避免高频写 SQLite
+        if p - self._last_progress >= 0.5 or p in (0, 100):
+            self._last_progress = p
+            with get_db() as db:
+                db.execute(
+                    "UPDATE tasks SET progress=?, message=? WHERE id=?",
+                    (p, message, self.task_id),
+                )
+
+    def log(self, message: str) -> None:
+        with get_db() as db:
+            db.execute("UPDATE tasks SET message=? WHERE id=?", (message, self.task_id))
+
+
+class TaskRunner:
+    def __init__(self, max_workers: int | None = None) -> None:
+        self._handlers: dict[str, Handler] = {}
+        self._pool = ThreadPoolExecutor(max_workers=max_workers or settings.max_workers,
+                                        thread_name_prefix="task")
+        self._cancel_flags: dict[str, threading.Event] = {}
+        self._lock = threading.Lock()
+
+    # ---- 注册 ----
+    def register(self, task_type: str, handler: Handler) -> None:
+        self._handlers[task_type] = handler
+
+    def handlers(self) -> list[str]:
+        return sorted(self._handlers)
+
+    # ---- 提交 ----
+    def submit(self, task_type: str, payload: dict, message: str = "") -> str:
+        if task_type not in self._handlers:
+            raise ValueError(f"未注册的任务类型: {task_type}")
+        task_id = uuid.uuid4().hex[:12]
+        with get_db() as db:
+            db.execute(
+                """INSERT INTO tasks(id,type,status,progress,message,payload,created_at)
+                   VALUES(?,?,?,?,?,?,?)""",
+                (task_id, task_type, "queued", 0, message, json.dumps(payload, ensure_ascii=False), _now()),
+            )
+        flag = threading.Event()
+        with self._lock:
+            self._cancel_flags[task_id] = flag
+        self._pool.submit(self._run, task_id, task_type, payload, flag)
+        return task_id
+
+    # ---- 执行 ----
+    def _run(self, task_id: str, task_type: str, payload: dict, flag: threading.Event) -> None:
+        ctx = TaskContext(task_id=task_id, payload=payload, _cancel_flag=flag)
+        with get_db() as db:
+            db.execute("UPDATE tasks SET status=?, started_at=? WHERE id=?", ("running", _now(), task_id))
+        try:
+            result = self._handlers[task_type](ctx, payload)
+            with get_db() as db:
+                db.execute(
+                    """UPDATE tasks SET status=?, progress=100, finished_at=?, result=?
+                       WHERE id=?""",
+                    ("success", _now(), json.dumps(result, ensure_ascii=False, default=str), task_id),
+                )
+        except TaskCancelled:
+            with get_db() as db:
+                db.execute("UPDATE tasks SET status=?, finished_at=? WHERE id=?",
+                           ("cancelled", _now(), task_id))
+        except Exception as exc:  # noqa: BLE001
+            with get_db() as db:
+                db.execute("UPDATE tasks SET status=?, finished_at=?, error=? WHERE id=?",
+                           ("failed", _now(), f"{exc}\n{traceback.format_exc()[-2000:]}", task_id))
+        finally:
+            with self._lock:
+                self._cancel_flags.pop(task_id, None)
+
+    # ---- 查询 / 取消 ----
+    def get(self, task_id: str) -> dict | None:
+        with get_db() as db:
+            row = db.execute("SELECT * FROM tasks WHERE id=?", (task_id,)).fetchone()
+        if not row:
+            return None
+        d = dict(row)
+        for k in ("payload", "result"):
+            if d.get(k):
+                try:
+                    d[k] = json.loads(d[k])
+                except json.JSONDecodeError:
+                    pass
+        return d
+
+    def list(self, limit: int = 50) -> list[dict]:
+        with get_db() as db:
+            rows = db.execute("SELECT * FROM tasks ORDER BY created_at DESC LIMIT ?", (limit,)).fetchall()
+        return [dict(r) for r in rows]
+
+    def cancel(self, task_id: str) -> bool:
+        with self._lock:
+            flag = self._cancel_flags.get(task_id)
+        if flag is None:
+            return False
+        flag.set()
+        return True
+
+    def recover_stale(self) -> None:
+        """进程重启时，把上次遗留的 running 任务标记为失败。"""
+        with get_db() as db:
+            db.execute(
+                "UPDATE tasks SET status='failed', error='进程重启，任务中断' WHERE status IN ('queued','running')"
+            )
+
+
+runner = TaskRunner()
