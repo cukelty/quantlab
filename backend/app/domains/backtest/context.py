@@ -1,0 +1,46 @@
+"""策略上下文：策略代码能看到的全部东西。
+
+刻意保持"窄"：策略只能拿到数据、日历、参数，拿不到数据库、网络、文件系统。
+这样将来把策略放到独立 worker 甚至沙箱里执行时，接口不用改。
+"""
+from __future__ import annotations
+
+from dataclasses import dataclass, field
+
+import pandas as pd
+
+
+@dataclass
+class Context:
+    params: dict
+    data: dict[str, pd.DataFrame]          # open/high/low/close/close_adj/volume/amount
+    calendar: pd.DatetimeIndex
+    start: str = ""
+    end: str = ""
+    meta: dict = field(default_factory=dict)
+
+    @property
+    def symbols(self) -> list[str]:
+        return list(self.data["close_adj"].columns)
+
+    @property
+    def prices(self) -> pd.DataFrame:
+        """复权收盘价（算收益用这个，不要用原始 close）。"""
+        return self.data["close_adj"]
+
+    def history(self, symbol: str, field_name: str = "close_adj") -> pd.Series:
+        return self.data[field_name][symbol]
+
+    def rebalance_dates(self, freq: str = "weekly") -> pd.DatetimeIndex:
+        """调仓日：日频=全部交易日；周频=每周最后一个交易日；月频=每月最后一个交易日。"""
+        cal = self.calendar
+        if freq == "daily":
+            return cal
+        if freq == "weekly":
+            key = cal.isocalendar()
+            grp = pd.Series(range(len(cal)), index=key.apply(lambda r: (r.year, r.week), axis=1).values)
+            return cal[grp.groupby(level=0).tail(1).values]
+        if freq == "monthly":
+            grp = pd.Series(range(len(cal)), index=cal.to_period("M"))
+            return cal[grp.groupby(level=0).tail(1).values]
+        raise ValueError(f"未知调仓频率: {freq}")
