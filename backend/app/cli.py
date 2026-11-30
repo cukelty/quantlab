@@ -1,0 +1,89 @@
+"""命令行入口：用于纯终端环境（服务器 / cron / CI）。
+
+用法：
+    python -m app.cli fetch --universe demo --size 30 --start 2021-01-01
+    python -m app.cli status
+    python -m app.cli backtest --strategy mom_20d --start 2021-01-01
+"""
+from __future__ import annotations
+
+import argparse
+import json
+import sys
+from datetime import date
+
+from app.core.config import settings
+from app.domains.strategy.service import seed_defaults
+from app.infra.db import init_db
+from app.infra.tasks import TaskContext
+
+
+def _bootstrap() -> None:
+    settings.ensure_dirs()
+    init_db()
+    seed_defaults()
+
+
+def cmd_fetch(args) -> int:
+    from app.domains.market import service as market
+
+    ctx = TaskContext(task_id="cli", payload={})
+    payload = {"universe": args.universe, "provider": args.provider,
+               "start": args.start, "end": args.end or date.today().isoformat(),
+               "sample_size": args.size}
+    result = market.run_update(ctx, payload)
+    print(json.dumps(result, ensure_ascii=False, indent=2))
+    return 0 if result["updated"] else 1
+
+
+def cmd_status(args) -> int:
+    from app.domains.market.storage import coverage
+
+    print(json.dumps(coverage(), ensure_ascii=False, indent=2))
+    return 0
+
+
+def cmd_backtest(args) -> int:
+    from app.domains.backtest import service as bt
+    from app.domains.strategy import service as strategy
+
+    meta = strategy.get_strategy(args.strategy)
+    params = strategy.defaults_from_schema(meta.get("params_schema") or {})
+    result = bt.run_backtest_task(
+        TaskContext(task_id="cli", payload={}),
+        {"strategy_id": args.strategy, "params": params, "universe": args.universe,
+         "start": args.start, "end": args.end or date.today().isoformat(), "cost": {}},
+    )
+    print(json.dumps(result, ensure_ascii=False, indent=2))
+    return 0
+
+
+def main(argv: list[str] | None = None) -> int:
+    p = argparse.ArgumentParser(prog="quantlab", description="QuantLab CLI")
+    sub = p.add_subparsers(dest="cmd", required=True)
+
+    f = sub.add_parser("fetch", help="拉取行情数据")
+    f.add_argument("--universe", default="demo")
+    f.add_argument("--provider", default="auto")
+    f.add_argument("--start", default="2021-01-01")
+    f.add_argument("--end", default=None)
+    f.add_argument("--size", type=int, default=30)
+    f.set_defaults(func=cmd_fetch)
+
+    s = sub.add_parser("status", help="数据覆盖情况")
+    s.set_defaults(func=cmd_status)
+
+    b = sub.add_parser("backtest", help="命令行跑一次回测")
+    b.add_argument("--strategy", required=True)
+    b.add_argument("--universe", default="demo")
+    b.add_argument("--start", default="2021-01-01")
+    b.add_argument("--end", default=None)
+    b.set_defaults(func=cmd_backtest)
+
+    args = p.parse_args(argv)
+    _bootstrap()
+    return args.func(args)
+
+
+if __name__ == "__main__":
+    sys.exit(main())

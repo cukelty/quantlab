@@ -1,0 +1,69 @@
+"""系统接口：健康检查、任务、仪表盘、配置。"""
+from __future__ import annotations
+
+from fastapi import APIRouter, HTTPException
+
+from app.core.config import settings
+from app.domains.backtest import service as bt
+from app.domains.backtest.rules import CostConfig
+from app.domains.market import service as market
+from app.domains.market.storage import coverage
+from app.domains.strategy import service as strategy
+from app.infra.db import get_db
+from app.infra.tasks import runner
+
+router = APIRouter(prefix="/api/system", tags=["系统"])
+
+
+@router.get("/health", summary="健康检查")
+def health():
+    return {"status": "ok", "app": settings.app_name, "version": settings.app_version}
+
+
+@router.get("/config", summary="系统配置（含默认成本模型）")
+def config():
+    return {
+        "app": settings.app_name,
+        "version": settings.app_version,
+        "default_universe": settings.default_universe,
+        "default_provider": settings.default_provider,
+        "cost": CostConfig.from_settings().to_dict(),
+        "task_types": runner.handlers(),
+        "data_dir": str(settings.data_dir),
+    }
+
+
+@router.get("/dashboard", summary="首页概览")
+def dashboard():
+    cov = coverage()
+    runs = bt.list_runs(limit=5)
+    strategies = strategy.list_strategies()
+    with get_db() as db:
+        n_runs = db.execute("SELECT COUNT(*) c FROM runs").fetchone()["c"]
+        n_tasks = db.execute("SELECT COUNT(*) c FROM tasks WHERE status='running'").fetchone()["c"]
+    return {
+        "coverage": cov,
+        "strategies": len(strategies),
+        "runs": n_runs,
+        "running_tasks": n_tasks,
+        "recent_runs": runs,
+        "latest_data": cov.get("end"),
+    }
+
+
+@router.get("/tasks", summary="任务列表")
+def tasks(limit: int = 50):
+    return runner.list(limit)
+
+
+@router.get("/tasks/{task_id}", summary="任务详情（前端轮询用）")
+def task(task_id: str):
+    t = runner.get(task_id)
+    if not t:
+        raise HTTPException(404, "任务不存在")
+    return t
+
+
+@router.post("/tasks/{task_id}/cancel", summary="取消任务")
+def cancel(task_id: str):
+    return {"cancelled": runner.cancel(task_id)}
