@@ -1,0 +1,59 @@
+"""行情 HTTP 接口（薄路由，只做参数校验和 DTO 转换）。"""
+from __future__ import annotations
+
+from fastapi import APIRouter, Query
+from pydantic import BaseModel, Field
+
+from app.domains.market import service
+
+router = APIRouter(prefix="/api/market", tags=["行情数据"])
+
+
+class UpdateRequest(BaseModel):
+    universe: str = Field("demo", description="标的池：demo | hs300 | custom:600519,000858")
+    provider: str = Field("auto", description="auto | synthetic | baostock | akshare")
+    start: str = Field("2018-01-01", description="起始日期 YYYY-MM-DD")
+    end: str | None = Field(None, description="结束日期，默认今天")
+    sample_size: int = Field(30, ge=1, le=300, description="标的池取样数量")
+
+
+@router.get("/providers", summary="数据源可用性")
+def list_providers():
+    return service.providers()
+
+
+@router.get("/overview", summary="数据覆盖概览")
+def overview():
+    return service.overview()
+
+
+@router.get("/symbols", summary="已注册标的列表")
+def symbols(universe: str = Query("demo")):
+    return [
+        {"symbol": i.symbol, "name": i.name, "exchange": i.exchange, "board": i.board}
+        for i in service.resolve_universe(universe)
+    ]
+
+
+@router.get("/bars", summary="单标的 K 线")
+def bars(
+    symbol: str,
+    start: str = Query("1990-01-01"),
+    end: str = Query("2099-12-31"),
+    market: str = Query("cn"),
+    freq: str = Query("1d"),
+):
+    from datetime import date
+
+    if end == "2099-12-31":
+        end = date.today().isoformat()
+    return service.bars(symbol, start, end)
+
+
+@router.post("/update", summary="触发数据更新（异步任务）")
+def update(req: UpdateRequest):
+    from datetime import date
+
+    end = req.end or date.today().isoformat()
+    task_id = service.start_update(req.universe, req.provider, req.start, end, req.sample_size)
+    return {"task_id": task_id, "status": "queued"}
