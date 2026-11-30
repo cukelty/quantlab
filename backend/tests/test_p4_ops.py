@@ -11,6 +11,7 @@ from datetime import datetime
 
 import pytest
 
+from app.core.config import settings
 from app.domains.backtest import share
 from app.infra import scheduler
 
@@ -66,7 +67,18 @@ def test_run_daily_is_idempotent_by_date(monkeypatch):
 
 # ---------------- 分享链接 ----------------
 
-def test_share_token_bound_to_its_run():
+@pytest.fixture()
+def sandbox(tmp_path, monkeypatch):
+    """分享链接测试必须跑在临时库：建到真实库里会往 share_links 塞假 run。"""
+    monkeypatch.setattr(settings, "db_path", tmp_path / "share.db")
+    from app.infra.db import init_db
+
+    init_db()
+    yield
+
+
+
+def test_share_token_bound_to_its_run(sandbox):
     s = share.create("runA", 7)
     assert share.check(s["token"], "runA")
     assert share.check(s["token"], "runB") is None       # 换个 run 就不行
@@ -74,18 +86,18 @@ def test_share_token_bound_to_its_run():
     assert share.check(None, "runA") is None
 
 
-def test_share_expiry():
+def test_share_expiry(sandbox):
     s = share.create("runC", ttl_days=-1)                # 已经过期
     assert share.check(s["token"], "runC") is None
 
 
-def test_share_revoke():
+def test_share_revoke(sandbox):
     s = share.create("runD", 7)
     share.revoke(s["token"])
     assert share.check(s["token"], "runD") is None
 
 
-def test_share_counts_views():
+def test_share_counts_views(sandbox):
     s = share.create("runE", 7)
     share.check(s["token"], "runE")
     share.check(s["token"], "runE")
