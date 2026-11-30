@@ -5,13 +5,14 @@ import hashlib
 import itertools
 import json
 import logging
+import shutil
 from datetime import date, datetime
 
 import pandas as pd
 
 from app.core.config import settings
 from app.domains.backtest import ENGINE_VERSION
-from app.domains.backtest.engine import BENCHMARK_MODES, run_backtest
+from app.domains.backtest.engine import BENCHMARK_MODES, Cancelled as EngineCancelled, run_backtest
 from app.domains.backtest.rules import CostConfig
 from app.domains.market import service as market_service
 from app.domains.market import storage
@@ -21,7 +22,7 @@ from app.domains.auth import service as auth
 from app.domains.strategy import service as strategy_service
 
 from app.infra.db import get_db
-from app.infra.tasks import TaskContext, runner
+from app.infra.tasks import TaskCancelled, TaskContext, runner
 
 logger = logging.getLogger("quantlab.backtest")
 
@@ -292,6 +293,17 @@ def _generate(panel, symbols, sid, params, ctx: TaskContext):
     return strat.generate(Context(params=params, data=panel, calendar=panel["open"].index))
 
 
+def _abort_run(run_id: str) -> None:
+    """取消/中断时清掉半成品。
+
+    只在 INSERT 之后、结果落盘之前调用。留一条永远 status='running' 的记录，
+    列表就会一直显示"正在跑"，而它其实永远不会结束。
+    """
+    with get_db() as db:
+        db.execute("DELETE FROM runs WHERE id=? AND status='running'", (run_id,))
+    shutil.rmtree(settings.run_dir / run_id, ignore_errors=True)
+
+
 def run_backtest_task(ctx: TaskContext, payload: dict) -> dict:
     sid = payload["strategy_id"]
     params = payload.get("params") or {}
@@ -345,7 +357,11 @@ def run_backtest_task(ctx: TaskContext, payload: dict) -> dict:
              auth.current_user_id() or "local", payload.get("purpose") or "manual"),
         )
 
-    weights = _generate(panel, symbols, sid, params, ctx)
+    try:
+        weights = _generate(panel, symbols, sid, params, ctx)
+    except TaskCancelled:
+        _abort_run(run_id)
+        raise
 
     engine = _pick_engine(engine_req, len(symbols))
     ctx.report(55, f"撮合 {len(symbols)} 只标的，{len(panel['open'].index)} 个交易日（{engine} 引擎）...")
@@ -354,10 +370,15 @@ def run_backtest_task(ctx: TaskContext, payload: dict) -> dict:
         result = run_backtest_fast(panel, symbols, weights, cost, start, end, benchmark,
                                    benchmark_index_close=bench_index)
     else:
-        result = run_backtest(panel, symbols, params=params, cfg=cost, start=start, end=end,
-                              meta={"strategy": sid, "run_id": run_id, "version": version},
-                              weights=weights, benchmark=benchmark,
-                              benchmark_index_close=bench_index)
+        try:
+            result = run_backtest(panel, symbols, params=params, cfg=cost, start=start, end=end,
+                                  meta={"strategy": sid, "run_id": run_id, "version": version},
+                                  weights=weights, benchmark=benchmark,
+                                  benchmark_index_close=bench_index,
+                                  should_stop=ctx.cancelled)
+        except EngineCancelled as exc:      # 引擎里发现的取消，转成任务层的取消状态
+            _abort_run(run_id)
+            raise TaskCancelled(str(exc)) from exc
 
     ctx.report(85, "生成报告 ...")
     rel = f"{run_id}/result.json"
@@ -469,6 +490,8 @@ def run_sweep_task(ctx: TaskContext, payload: dict) -> dict:
                          "periods": m.get("periods"),
                          "daily_skew": m.get("daily_skew"),
                          "daily_kurt_excess": m.get("daily_kurt_excess")})
+        except TaskCancelled:      # 用户点了取消：不能当成"这个组合算错了"继续扫下一个
+            raise
         except Exception as exc:  # noqa: BLE001
             rows.append({"params": params, "error": str(exc)[:200]})
         ctx.report(5 + 90 * i / len(combos), f"扫描 {i}/{len(combos)}")
@@ -661,6 +684,8 @@ def cost_sensitivity(run_id: str, multiples: tuple[float, ...] = (1, 2, 3, 5)) -
                 "fee_drag_annual": round(fees / cash / years, 4),
                 "turnover": m.get("annual_turnover"),
             })
+        except TaskCancelled:
+            raise
         except Exception as exc:  # noqa: BLE001
             rows.append({"cost_multiple": mult, "error": str(exc)[:200]})
 
@@ -829,6 +854,8 @@ def capacity_analysis(run_id: str, multiples: tuple[float, ...] = (1, 5, 20, 50)
                          "annual_return": m.get("annual_return"),
                          "sharpe": m.get("sharpe"),
                          "fees": m.get("total_fees")})
+        except TaskCancelled:
+            raise
         except Exception as exc:  # noqa: BLE001
             rows.append({"capital": round(base_cash * mult, 0), "multiple": mult,
                          "error": str(exc)[:200]})

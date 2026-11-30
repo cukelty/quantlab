@@ -127,6 +127,10 @@ def _benchmark_curve(close_adj: pd.DataFrame, index: pd.DatetimeIndex,
     return curve.reindex(index).ffill()
 
 
+class Cancelled(Exception):
+    """回测被用户取消。service 层捕获后转成 TaskCancelled。"""
+
+
 def run_backtest(
     panel: dict[str, pd.DataFrame],
     symbols: list[str],
@@ -139,6 +143,7 @@ def run_backtest(
     weights: pd.DataFrame | None = None,
     benchmark: str = "ew_bh",
     benchmark_index_close: pd.Series | None = None,
+    should_stop=None,
 ) -> BacktestResult:
     """执行一次组合回测。
 
@@ -253,6 +258,10 @@ def run_backtest(
         last_valid[s_] = col.index[-1] if len(col) else None
 
     for d in calendar:
+        # 每天查一次取消标志：几千根 K 线的 is_set() 开销可以忽略，
+        # 但它是"点了取消真的会停"和"取消按钮是摆设"的区别。
+        if should_stop is not None and should_stop():
+            raise Cancelled("回测已取消")
         o = open_px.loc[d]
         mo = mark_open.loc[d]
         mc = mark_close.loc[d]

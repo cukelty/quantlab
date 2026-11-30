@@ -76,3 +76,18 @@ def test_metrics_basic_shape():
     assert m["annual_return"] > 0
     assert m["max_drawdown"] == pytest.approx(0.0, abs=1e-9)
     assert m["sharpe"] > 0
+
+
+def test_engine_stops_when_cancelled():
+    """取消必须真的停下来：点了取消却把整段历史跑完，用户只能干等。"""
+    from app.domains.backtest.engine import Cancelled
+
+    panel, symbols = _panel()
+    cfg = CostConfig()
+    with pytest.raises(Cancelled):
+        run_backtest(panel, symbols, _BuyAndHoldOk(), {}, cfg, "2020-01-01", "2023-12-31",
+                     should_stop=lambda: True)
+
+    # 不传 should_stop 时行为不变
+    res = run_backtest(panel, symbols, _BuyAndHoldOk(), {}, cfg, "2020-01-01", "2021-07-01")
+    assert res.metrics["periods"] > 0

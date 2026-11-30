@@ -68,6 +68,7 @@ export const api = {
   tasks: (limit = 30) => get(`/api/system/tasks?limit=${limit}`),
   task: (id: string) => get(`/api/system/tasks/${id}`),
   cancelTask: (id: string) => post(`/api/system/tasks/${id}/cancel`),
+  purgeTasks: (status = 'failed,cancelled') => del(`/api/system/tasks?status=${encodeURIComponent(status)}`),
 
   // 行情
   providers: () => get('/api/market/providers'),

@@ -1,5 +1,5 @@
 import { PlusOutlined, SearchOutlined, ThunderboltOutlined } from '@ant-design/icons'
-import { Button, Card, Input, Modal, Form, Select, Tag, message } from 'antd'
+import { Button, Card, Input, Modal, Form, Select, Tag, Tooltip, message } from 'antd'
 import { useEffect, useState } from 'react'
 import { Link, useNavigate } from 'react-router-dom'
 import { api } from '../api/client'
@@ -37,8 +37,9 @@ export default function StrategyCenter() {
 
   return (
     <div>
-      <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'flex-start' }}>
-        <div>
+      {/* flex-wrap：窄屏时按钮换到下一行，而不是压着说明文字 */}
+      <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'flex-start', gap: 12, flexWrap: 'wrap' }}>
+        <div style={{ minWidth: 240, flex: '1 1 320px' }}>
           <h2 className="page-title">策略中心</h2>
           <div className="page-desc">策略是代码文件，保存即 git 提交，版本可回滚；参数表单由 schema 自动生成。</div>
         </div>
@@ -65,7 +66,11 @@ export default function StrategyCenter() {
                 </span>
                 <span style={{ display: 'flex', gap: 6, alignItems: 'center' }}>
                   {s.owned === false ? <Tag style={{ margin: 0, fontSize: 11 }}>共享·只读</Tag> : null}
-                  <Tag color="geekblue" style={{ margin: 0 }}>{s.version || 'untracked'}</Tag>
+                  <Tooltip title={`代码指纹 ${s.version || 'untracked'}`}>
+                    <Tag color="geekblue" style={{ margin: 0 }}>
+                      {s.version_seq ? `v${s.version_seq}` : '未提交'}
+                    </Tag>
+                  </Tooltip>
                 </span>
               </div>
               <div className="ql-mono" style={{ color: '#62718f', fontSize: 12, margin: '4px 0 8px' }}>{s.id}</div>

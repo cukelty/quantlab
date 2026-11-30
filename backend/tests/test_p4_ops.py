@@ -103,3 +103,22 @@ def test_share_counts_views(sandbox):
     share.check(s["token"], "runE")
     rows = [r for r in share.for_run("runE") if r["token"] == s["token"]]
     assert rows and rows[0]["views"] == 2
+
+
+def test_purge_only_removes_finished_tasks(sandbox):
+    """清理历史任务不能碰 queued/running：删了它们前端轮询 404，活着的任务变孤儿。"""
+    from app.infra.db import get_db
+    from app.infra.tasks import runner
+
+    for st, tid in [("failed", "t1"), ("cancelled", "t2"), ("success", "t3"), ("running", "t4")]:
+        with get_db() as db:
+            db.execute("INSERT INTO tasks(id,type,status,progress,created_at) VALUES(?,?,?,?,?)",
+                       (tid, "backtest.run", st, 0, "2026-01-01T00:00:00"))
+
+    removed = runner.purge(("failed", "cancelled"))
+    assert removed == 2
+    left = {t["id"] for t in runner.list(50)}
+    assert "t4" in left and "t3" in left, "运行中/成功的记录被误删了"
+
+    # 传 running 也不能删
+    assert runner.purge(("running",)) == 0

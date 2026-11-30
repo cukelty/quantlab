@@ -1,7 +1,35 @@
 import { ApiOutlined, GithubOutlined, IdcardOutlined, InfoCircleOutlined, LockOutlined, SyncOutlined } from '@ant-design/icons'
-import { Alert, Button, Card, Descriptions, Form, Input, Modal, Popconfirm, Select, Space, Table, Tag, Typography, message } from 'antd'
+import { Alert, Button, Card, Descriptions, Form, Input, Modal, Popconfirm, Progress, Select, Space, Table, Tag, Typography, message } from 'antd'
 import { useEffect, useState } from 'react'
 import { api, auth } from '../api/client'
+
+const TASK_LABEL: Record<string, string> = {
+  'market.update': '更新行情',
+  'market.fundamentals': '拉财务',
+  'market.audit': '数据体检',
+  'backtest.run': '回测',
+  'backtest.sweep': '参数扫描',
+  'backtest.walkforward': '样本外验证',
+}
+
+const TASK_STATUS: Record<string, { color: string; text: string }> = {
+  queued: { color: 'default', text: '排队' },
+  running: { color: 'processing', text: '运行中' },
+  success: { color: 'green', text: '成功' },
+  failed: { color: 'red', text: '失败' },
+  cancelled: { color: 'default', text: '已取消' },
+}
+
+/** 秒数转人话：'3.2s' / '2m10s' / '1h05m' */
+function dur(a?: string, b?: string): string {
+  if (!a) return '—'
+  const end = b ? new Date(b).getTime() : Date.now()
+  const sec = Math.max(0, (end - new Date(a).getTime()) / 1000)
+  // 库里时间戳只到秒，整数秒就别显示 "5.0s" 了
+  if (sec < 60) return sec >= 1 && Number.isInteger(sec) ? `${sec}s` : `${sec.toFixed(1)}s`
+  if (sec < 3600) return `${Math.floor(sec / 60)}m${String(Math.round(sec % 60)).padStart(2, '0')}s`
+  return `${Math.floor(sec / 3600)}h${String(Math.round((sec % 3600) / 60)).padStart(2, '0')}m`
+}
 
 /** 定时任务的 detail 是结构体（bars/snapshots/indexes/paper/errors），直接渲染会让整页白屏 */
 function jobSummary(d: any): string {
@@ -19,6 +47,7 @@ function jobSummary(d: any): string {
 export default function Settings() {
   const [cfg, setCfg] = useState<any>(null)
   const [jobs, setJobs] = useState<any>(null)
+  const [tasks, setTasks] = useState<any[]>([])
   const [busy, setBusy] = useState(false)
   const [me, setMe] = useState<any>(null)
   const [users, setUsers] = useState<any[]>([])
@@ -39,11 +68,16 @@ export default function Settings() {
   }
 
   const loadJobs = () => api.jobs().then(setJobs).catch(() => {})
+  const loadTasks = () => api.tasks(30).then((t) => setTasks(Array.isArray(t) ? t : [])).catch(() => {})
 
   useEffect(() => {
     api.config().then(setCfg).catch(() => {})
     loadJobs()
     loadUsers()
+    loadTasks()
+    // 有任务在跑时靠这个刷新进度；4 秒对"看进度"够用，对浏览器又不算吵
+    const timer = setInterval(loadTasks, 4000)
+    return () => clearInterval(timer)
   }, [])
 
   const cost = cfg?.cost || {}
@@ -150,6 +184,74 @@ export default function Settings() {
           }}>立即补跑一次</Button>
           <span style={{ color: '#5d6c8a', fontSize: 12 }}>后台执行、不卡页面；同一天已成功过的会自动跳过。</span>
         </Space>
+      </Card>
+
+      <Card
+        className="panel"
+        title="后台任务"
+        style={{ marginBottom: 16 }}
+        extra={
+          <Space size={8}>
+            <Typography.Text type="secondary" style={{ fontSize: 12 }}>
+              运行中 {tasks.filter((t) => t.status === 'running').length} · 排队 {tasks.filter((t) => t.status === 'queued').length}
+            </Typography.Text>
+            <Popconfirm
+              title="清理失败 / 已取消的记录"
+              description="只删任务记录，不删回测结果文件；成功的记录保留。"
+              onConfirm={async () => {
+                const r = await api.purgeTasks()
+                message.success(`已清理 ${r.removed} 条`)
+                loadTasks()
+              }}
+            >
+              <Button size="small" disabled={!tasks.some((t) => t.status === 'failed' || t.status === 'cancelled')}>
+                清理历史失败
+              </Button>
+            </Popconfirm>
+          </Space>
+        }
+      >
+        <Table
+          size="small"
+          rowKey="id"
+          dataSource={tasks}
+          pagination={{ pageSize: 8, size: 'small', showSizeChanger: false }}
+          locale={{ emptyText: '还没有任务' }}
+          columns={[
+            { title: '任务', width: 110, render: (_: any, t: any) => <span>{TASK_LABEL[t.type] || t.type}</span> },
+            {
+              title: '状态', width: 160,
+              render: (_: any, t: any) => {
+                const st = TASK_STATUS[t.status] || { color: 'default', text: t.status }
+                return t.status === 'running'
+                  ? <Space size={6}><Tag color={st.color}>{st.text}</Tag>
+                      <Progress percent={Math.round(t.progress || 0)} size="small" style={{ width: 56 }} showInfo={false} />
+                    </Space>
+                  : <Tag color={st.color}>{st.text}</Tag>
+              },
+            },
+            { title: '开始', width: 86, render: (_: any, t: any) => <span className="ql-mono" style={{ fontSize: 12 }}>{(t.started_at || t.created_at || '').slice(11, 19) || '—'}</span> },
+            { title: '耗时', width: 76, render: (_: any, t: any) => <span className="ql-mono" style={{ fontSize: 12 }}>{dur(t.started_at, t.finished_at)}</span> },
+            {
+              title: '说明',
+              render: (_: any, t: any) => (
+                <span style={{ fontSize: 12, color: t.status === 'failed' ? '#ff7875' : undefined }}>
+                  {(t.error || t.message || '').slice(0, 70) || '—'}
+                </span>
+              ),
+            },
+            {
+              title: '', width: 64,
+              render: (_: any, t: any) => (t.status === 'queued' || t.status === 'running') ? (
+                <Button size="small" type="text" danger onClick={async () => {
+                  const r = await api.cancelTask(t.id)
+                  message.success(r.cancelled ? '已发取消信号，会在下一个检查点停下' : '任务已结束，无需取消')
+                  setTimeout(loadTasks, 600)
+                }}>取消</Button>
+              ) : null,
+            },
+          ]}
+        />
       </Card>
 
       {me?.authenticated && me?.role === 'admin' ? (

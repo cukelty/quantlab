@@ -181,6 +181,23 @@ def head_version(sid: str) -> str:
     return f"{base}-{digest}" if digest else base
 
 
+def version_seq(sid: str) -> int:
+    """策略被改过多少次（git 提交数）。给"v1 / v2"这种给人看的版本号用。
+
+    `head_version()` 的 `c40c634-67414b` 是给机器算缓存键的，人看不出这是第几版。
+    """
+    rel = _git_rel(resolve_path(sid))
+    if not rel:
+        return 0
+    code, out = _git("rev-list", "--count", "HEAD", "--", rel)
+    if code != 0 or not out:
+        return 0
+    try:
+        return int(out.splitlines()[0])
+    except ValueError:
+        return 0
+
+
 def history(sid: str, limit: int = 20) -> list[dict]:
     rel = _git_rel(resolve_path(sid))
     if not rel:

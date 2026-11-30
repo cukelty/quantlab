@@ -84,7 +84,9 @@ def dashboard():
 
 @router.get("/tasks", summary="任务列表")
 def tasks(limit: int = 50):
-    return runner.list(limit)
+    # 列表只给状态：result 是整份回测结果，30 条加起来几十 KB，
+    # 前端每 4 秒轮询一次纯属浪费。要明细请走 /tasks/{id}。
+    return [{k: v for k, v in r.items() if k not in ("result", "payload")} for r in runner.list(limit)]
 
 
 @router.get("/tasks/{task_id}", summary="任务详情（前端轮询用）")
@@ -98,3 +100,11 @@ def task(task_id: str):
 @router.post("/tasks/{task_id}/cancel", summary="取消任务")
 def cancel(task_id: str):
     return {"cancelled": runner.cancel(task_id)}
+
+
+@router.delete("/tasks", summary="清理已结束的历史任务")
+def purge_tasks(status: str = "failed,cancelled"):
+    """默认只清失败/取消的记录；success 要显式指定（回测历史仍是证据，别手滑清空）。"""
+    wanted = tuple(x.strip() for x in status.split(",") if x.strip())
+    removed = runner.purge(wanted)
+    return {"removed": removed, "statuses": [x for x in wanted if x in ("success", "failed", "cancelled")]}

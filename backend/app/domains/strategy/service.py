@@ -41,6 +41,7 @@ def list_strategies() -> list[dict]:
     out = []
     for m in repo.list_all():
         m["version"] = repo.head_version(m["id"])
+        m["version_seq"] = repo.version_seq(m["id"])   # v1 / v2，给人看
         out.append(m)
     return out
 

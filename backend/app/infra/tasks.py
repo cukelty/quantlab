@@ -55,6 +55,10 @@ class TaskContext:
                     (p, message, self.task_id),
                 )
 
+    def cancelled(self) -> bool:
+        """只查不抛：给引擎内层循环用（每根 K 线查一次，不能写库）。"""
+        return self._cancel_flag.is_set()
+
     def log(self, message: str) -> None:
         with get_db() as db:
             db.execute("UPDATE tasks SET message=? WHERE id=?", (message, self.task_id))
@@ -175,6 +179,20 @@ class TaskRunner:
             return False
         flag.set()
         return True
+
+    def purge(self, statuses: tuple[str, ...] = ("failed", "cancelled")) -> int:
+        """删掉指定状态的历史任务记录。
+
+        只允许删已结束的：queued/running 删了会让前端轮询到 404，还会把活着的任务变成孤儿。
+        """
+        allowed = {"success", "failed", "cancelled"}
+        targets = tuple(s_ for s_ in statuses if s_ in allowed)
+        if not targets:
+            return 0
+        ph = ",".join("?" * len(targets))
+        with get_db() as db:
+            cur = db.execute(f"DELETE FROM tasks WHERE status IN ({ph})", targets)
+            return int(cur.rowcount or 0)
 
     def recover_stale(self) -> None:
         """进程重启时，把上次遗留的 running 任务标记为失败。"""
