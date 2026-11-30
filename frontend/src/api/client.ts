@@ -113,6 +113,8 @@ export const api = {
   snapshotUniverse: (indexCode = '000300') => post(`/api/market/universe/snapshot?index_code=${indexCode}`),
   indexList: () => get('/api/market/index/list'),
   syncIndex: (code = '000300') => post(`/api/market/index/sync?code=${code}`),
+  fundStatus: () => get('/api/market/fundamentals/status'),
+  syncFund: (y0 = 2019, y1?: number) => post(`/api/market/fundamentals/sync?start_year=${y0}${y1 ? `&end_year=${y1}` : ''}`),
   jobs: () => get('/api/system/jobs'),
   runJob: () => post('/api/system/jobs/run'),
   startJob: () => post('/api/system/jobs/run?background=true'),

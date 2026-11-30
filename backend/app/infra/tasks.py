@@ -58,11 +58,28 @@ class TaskContext:
             db.execute("UPDATE tasks SET message=? WHERE id=?", (message, self.task_id))
 
 
+# 任务类型 -> 车道。拉数和回测抢同一个池子是典型的"自己堵自己"：
+# 一次全市场补数几分钟到几十分钟，期间所有回测都只能排队。
+LANES = {
+    "market.update": "io",
+    "market.fundamentals": "io",
+    "backtest.run": "compute",
+    "backtest.sweep": "compute",
+    "backtest.walkforward": "compute",
+}
+
+
 class TaskRunner:
     def __init__(self, max_workers: int | None = None) -> None:
         self._handlers: dict[str, Handler] = {}
-        self._pool = ThreadPoolExecutor(max_workers=max_workers or settings.max_workers,
-                                        thread_name_prefix="task")
+        self._pools: dict[str, ThreadPoolExecutor] = {
+            "io": ThreadPoolExecutor(max_workers=settings.max_workers_market,
+                                     thread_name_prefix="task-io"),
+            "compute": ThreadPoolExecutor(max_workers=(max_workers or settings.max_workers_backtest),
+                                          thread_name_prefix="task-cpu"),
+        }
+        self._default_pool = ThreadPoolExecutor(max_workers=settings.max_workers or 2,
+                                                thread_name_prefix="task")
         self._cancel_flags: dict[str, threading.Event] = {}
         self._lock = threading.Lock()
 
@@ -87,8 +104,18 @@ class TaskRunner:
         flag = threading.Event()
         with self._lock:
             self._cancel_flags[task_id] = flag
-        self._pool.submit(self._run, task_id, task_type, payload, flag)
+        lane = LANES.get(task_type)
+        pool = self._pools.get(lane) if lane else None
+        (pool or self._default_pool).submit(self._run, task_id, task_type, payload, flag)
         return task_id
+
+    def lanes(self) -> dict:
+        """给前端/排障用：每个车道几个线程、排了多少。"""
+        return {
+            "io": {"workers": settings.max_workers_market, "types": [k for k, v in LANES.items() if v == "io"]},
+            "compute": {"workers": settings.max_workers_backtest,
+                        "types": [k for k, v in LANES.items() if v == "compute"]},
+        }
 
     # ---- 执行 ----
     def _run(self, task_id: str, task_type: str, payload: dict, flag: threading.Event) -> None:

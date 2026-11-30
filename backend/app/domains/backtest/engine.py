@@ -82,6 +82,7 @@ def _fill_quality(fills: dict, close_px: pd.DataFrame, mark_close: pd.DataFrame,
         "skipped_small_adjust": fills["skipped_small_adjust"],
         "capped_by_volume": fills["sell_capped_by_volume"] + fills["buy_capped_by_volume"],
         "capped_by_cash": fills["buy_capped_by_cash"],
+        "delisted_liquidations": fills["delisted_liquidations"],
         "stale_valuation_cells": stale,
         "stale_valuation_pct": round(100 * stale / max(1, days * max(1, close_px.shape[1])), 2),
     }
@@ -205,12 +206,25 @@ def run_backtest(
              "sell_blocked_suspended": 0, "sell_blocked_limit_down": 0,
              "skipped_small_adjust": 0, "sell_capped_by_volume": 0,
              "buy_blocked_suspended": 0, "buy_blocked_limit_up": 0,
-             "buy_capped_by_volume": 0, "buy_capped_by_cash": 0}
+             "buy_capped_by_volume": 0, "buy_capped_by_cash": 0,
+             "delisted_liquidations": 0}
+    # 持仓"断行情"计数：超过 delist_days 个交易日没有收盘价 → 视为退市，强制清算
+    missing_days: dict[str, int] = {}
+    last_px: dict[str, float] = {}
+    delisted_value = 0.0
+    # 每个标的最后一根有效 K 线：只有"再也没有后续行情"才算退出市场。
+    # 少了这个判断，一次十几天的数据空洞（补数没补齐）就会被误判成退市，
+    # 把还能复牌的票按旧价清掉。
+    last_valid = {}
+    for s_ in close_px.columns:
+        col = close_px[s_].dropna()
+        last_valid[s_] = col.index[-1] if len(col) else None
 
     for d in calendar:
         o = open_px.loc[d]
         mo = mark_open.loc[d]
         mc = mark_close.loc[d]
+        cc = close_px.loc[d]          # 原始收盘：没有就是没有，不做 ffill
         v = volume.loc[d]
         amt = amount.loc[d]
         pc = prev_close.loc[d]
@@ -338,6 +352,33 @@ def run_backtest(
                                "shares": int(shares), "price": round(ep, 3),
                                "amount": round(gross, 2), "fee": round(fee, 2)})
 
+        # ---------- 断行情的持仓：冻结在最后一个价格上等于假装它没跌 ----------
+        for s in list(positions.keys()):
+            p = cc.get(s)
+            if p is None or not pd.notna(p):
+                missing_days[s] = missing_days.get(s, 0) + 1
+                lv = last_valid.get(s)
+                ends_here = lv is None or d > lv
+                if missing_days[s] >= cfg.delist_days and ends_here:
+                    sh = positions.pop(s)
+                    cost_basis.pop(s, None)
+                    px = float(last_px.get(s, 0.0))
+                    gross = sh * px
+                    fee = sell_cost(gross, cfg)
+                    cash += gross - fee
+                    fees_total += fee
+                    turnover_value += gross
+                    fills["delisted_liquidations"] += 1
+                    delisted_value += gross
+                    missing_days.pop(s, None)
+                    trades.append({"date": d.strftime("%Y-%m-%d"), "symbol": s, "side": "sell",
+                                   "shares": int(sh), "price": round(px, 3),
+                                   "amount": round(gross, 2), "fee": round(fee, 2),
+                                   "note": "退市/断行情清算（按最后有效价）"})
+            else:
+                missing_days[s] = 0
+                last_px[s] = float(p)
+
         # ---------- 收盘估值 ----------
         equity = cash
         for s, sh in positions.items():
@@ -395,5 +436,7 @@ def run_backtest(
         stats={"trade_count": len(trades), "fees": round(fees_total, 2),
                "turnover_value": round(turnover_value, 2),
                "start": start, "end": end, "symbols": len(symbols),
-               "forced_exits": forced_exits},
+               "forced_exits": forced_exits,
+               "delisted_liquidations": fills["delisted_liquidations"],
+               "delisted_value": round(delisted_value, 2)},
     )

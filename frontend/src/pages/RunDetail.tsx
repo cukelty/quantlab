@@ -153,6 +153,16 @@ export default function RunDetail() {
         </Space>
       </div>
 
+      {res?.data_bias?.note ? (
+        <div style={{
+          margin: '0 0 12px', padding: '8px 12px', borderRadius: 6,
+          background: 'rgba(245,158,11,0.10)', border: '1px solid rgba(245,158,11,0.35)',
+          color: '#f59e0b', fontSize: 12,
+        }}>
+          数据缺口：{res.data_bias.note}（缺 {res.data_bias.missing} 只，其中退市 {res.data_bias.missing_delisted} 只）
+        </div>
+      ) : null}
+
       <div className="metric-grid">
         {METRICS.map(([k, label, kind]) => {
           const v = metrics[k]
@@ -196,6 +206,7 @@ export default function RunDetail() {
           ['现金不足', String(fq.capped_by_cash ?? 0)],
           ['小额调仓跳过', String(fq.skipped_small_adjust ?? 0)],
           ['停牌日估值', `${fmtNum(fq.stale_valuation_pct)}%`],
+          ['退市/断行情清算', String(fq.delisted_liquidations ?? 0)],
         ]
         return (
           <Card

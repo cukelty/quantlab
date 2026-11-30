@@ -17,6 +17,19 @@ class UpdateRequest(BaseModel):
     sample_size: int = Field(30, ge=1, le=300, description="标的池取样数量")
 
 
+@router.get("/fundamentals/status", summary="PIT 财务数据现状")
+def fundamentals_status():
+    from app.domains.market import fundamentals
+
+    return fundamentals.status()
+
+
+@router.post("/fundamentals/sync", summary="同步 PIT 财务数据（按报告期，异步任务）")
+def fundamentals_sync(start_year: int = 2019, end_year: int | None = None):
+    task_id = service.start_fundamentals(start_year, end_year)
+    return {"task_id": task_id, "status": "queued", "years": [start_year, end_year]}
+
+
 @router.post("/index/sync", summary="同步指数日线（回测基准用）")
 def sync_index(code: str = "000300"):
     from app.domains.market import index_sync

@@ -78,7 +78,7 @@ def _pick_engine(requested: str | None, n_symbols: int) -> str:
 
 
 def _load_data(symbols: list[str], start: str, end: str,
-               universe: str = "") -> tuple[dict[str, pd.DataFrame], list[str]]:
+               universe: str = "") -> tuple[dict[str, pd.DataFrame], list[str], dict]:
     """加载行情的唯一入口。
 
     报错必须能指导下一步操作：用户看到"本地无行情数据"根本不知道是缺 500 只、
@@ -101,11 +101,58 @@ def _load_data(symbols: list[str], start: str, end: str,
 
     missing = [s for s in symbols if s not in with_bars]
     keep = [s for s in symbols if s in with_bars]
+    bias = _universe_bias(missing, start, end)
     if missing and len(missing) / total > 0.2:
         logger.warning("池「%s」缺 %d/%d 只行情（%s…），本次只用有数据的 %d 只；"
                        "缺得多会让结论偏向「活到今天的股票」",
                        universe or "custom", len(missing), total, ",".join(missing[:5]), len(keep))
-    return {k: v[keep] for k, v in panel.items()}, keep
+    return {k: v[keep] for k, v in panel.items()}, keep, bias
+
+
+def _universe_bias(missing: list[str], start: str, end: str) -> dict:
+    """把"缺了哪些、缺的是不是退市股"说清楚。
+
+    幸存者偏差不是一句口号：如果回测区间内本来存在、后来退市的票一只都没有行情，
+    那么所有"活下来"的票都被保留了，结论必然偏乐观。这里不假装能修好数据，
+    至少把缺口量化出来，让人知道自己在读什么。
+    """
+    if not missing:
+        return {"missing": 0, "missing_delisted": 0, "delisted_after_start": 0,
+                "note": ""}
+    placeholders = ",".join("?" for _ in missing)
+    with get_db() as db:
+        rows = db.execute(
+            f"""SELECT symbol, delisted_date FROM symbols
+                WHERE market='cn' AND symbol IN ({placeholders})""",
+            missing,
+        ).fetchall()
+    delisted = {r["symbol"]: r["delisted_date"] for r in rows if r["delisted_date"]}
+    in_window = [s for s, d in delisted.items() if d and d >= start]
+    note = ""
+    if in_window:
+        note = (f"本池有 {len(in_window)} 只在回测区间内退市的标的没有本地行情"
+                f"（如 {', '.join(in_window[:3])}），它们缺席会让结果偏乐观")
+        logger.warning("幸存者偏差：%s", note)
+    return {"missing": len(missing), "missing_delisted": len(delisted),
+            "delisted_after_start": len(in_window), "note": note,
+            "examples": in_window[:5]}
+
+
+def _attach_fundamentals(panel: dict, meta: dict, symbols: list[str]) -> dict:
+    """策略在 meta 里声明了 `fundamentals: ["roe", ...]` 才挂载 PIT 财务面板。
+
+    刻意做成"显式声明"而不是"总是加载"：财务面板每多一个字段就多一次查库 + 多一份
+    300×2000 的 DataFrame 进子进程 pickle，没人用的字段不值得付这个代价。
+    """
+    items = (meta or {}).get("fundamentals") or []
+    if not items:
+        return panel
+    from app.domains.market import fundamentals as fund
+
+    ctx_items = [i for i in items if i in fund.ITEMS]
+    if not ctx_items:
+        return panel
+    return fund.attach(panel, ctx_items, symbols)
 
 
 def _generate(panel, symbols, sid, params, ctx: TaskContext):
@@ -158,7 +205,8 @@ def run_backtest_task(ctx: TaskContext, payload: dict) -> dict:
     ctx.report(15, "加载行情 ...")
     sym_infos = market_service.resolve_universe(universe)
     symbols = [s.symbol for s in sym_infos]
-    panel, symbols = _load_data(symbols, start, end, universe)
+    panel, symbols, bias = _load_data(symbols, start, end, universe)
+    panel = _attach_fundamentals(panel, meta, symbols)
     if len(panel["open"].index) < 60:
         raise ValueError("可用交易区间不足 60 个交易日")
 
@@ -205,6 +253,8 @@ def run_backtest_task(ctx: TaskContext, payload: dict) -> dict:
         "cost": cost.to_dict(),
         "benchmark": benchmark,
         "benchmark_is_index": benchmark.startswith("index:"),
+        # 数据缺口本身也是结论的一部分：缺了多少、缺的是不是退市股
+        "data_bias": bias,
         "data_snapshot": data_snapshot_id(),
         "metrics": result.metrics,
         "timeline": result.timeline,
@@ -452,7 +502,8 @@ def run_walkforward_task(ctx: TaskContext, payload: dict) -> dict:
 
     symbols = [s.symbol for s in market_service.resolve_universe(universe)]
     ctx.report(8, "加载行情 ...")
-    panel, symbols = _load_data(symbols, start, end, universe)
+    panel, symbols, bias = _load_data(symbols, start, end, universe)
+    panel = _attach_fundamentals(panel, meta, symbols)
 
     grid = payload.get("param_grid") or {}
     weights, keys = _build_weights_matrix(panel, sid, base, grid, ctx)
@@ -465,6 +516,7 @@ def run_walkforward_task(ctx: TaskContext, payload: dict) -> dict:
                                float(payload.get("split_ratio") or 0.7),
                                bench_index=bench_index)
         out["mode"] = "holdout"
+        out["data_bias"] = bias
         return out
 
     windows = wf.build_windows(start, end,

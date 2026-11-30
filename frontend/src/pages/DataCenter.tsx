@@ -11,6 +11,7 @@ import StatCard from '../components/StatCard'
 
 export default function DataCenter() {
   const [overview, setOverview] = useState<any>({ coverage: {}, datasets: [] })
+  const [fund, setFund] = useState<any>({})
   const [stats, setStats] = useState<any>(null)
   const [synced, setSynced] = useState<any>(null)
   const [busy, setBusy] = useState('')
@@ -24,9 +25,10 @@ export default function DataCenter() {
   const [barsLoading, setBarsLoading] = useState(false)
 
   const load = async () => {
-    const [o, p] = await Promise.all([api.marketOverview(), api.providers()])
+    const [o, p, f] = await Promise.all([api.marketOverview(), api.providers(), api.fundStatus()])
     setOverview(o)
     setProviders(p)
+    setFund(f)
   }
 
   useEffect(() => {
@@ -122,6 +124,19 @@ export default function DataCenter() {
           <StatCard title="最新日期" value={cov.end || '—'} color="#22c55e" />
         </Col>
       </Row>
+
+      <div style={{ marginTop: 12, color: '#94a3b8', fontSize: 12 }}>
+        已登记 {cov.registered ?? '—'} 只（其中退市 {cov.delisted_registered ?? 0} 只），
+        本地有行情 {cov.symbols ?? 0} 只，覆盖 {cov.coverage_pct ?? '—'}%；
+        退市股中已有行情 <b style={{ color: (cov.delisted_with_bars ?? 0) > 0 ? '#22c55e' : '#f59e0b' }}>{cov.delisted_with_bars ?? 0}</b> 只。
+        {(cov.delisted_registered ?? 0) > 0 && (cov.delisted_with_bars ?? 0) === 0 ? (
+          <div style={{ marginTop: 4, color: '#f59e0b' }}>
+            注意：退市股一只行情都没有 —— 回测里它们等于不存在，结论会偏乐观（幸存者偏差）。
+            免费源（新浪/腾讯/东财）对已退市代码普遍返回空，这一项短期内补不齐；
+            引擎会在持仓连续 10 个交易日无行情时按最后有效价清仓，避免"僵尸持仓"冻结净值。
+          </div>
+        ) : null}
+      </div>
 
       <Row gutter={[16, 16]} style={{ marginTop: 16 }}>
         <Col xs={24} lg={9}>
@@ -285,6 +300,46 @@ export default function DataCenter() {
             { title: '起始', dataIndex: 'start', width: 110 },
             { title: '最新', dataIndex: 'end', width: 110 },
             { title: '状态', dataIndex: 'rows', width: 90, render: (v: number) => v > 0 ? <Tag color="green">可用</Tag> : <Tag>缺</Tag> },
+          ]}
+        />
+      </Card>
+
+      <Card
+        className="panel"
+        title="PIT 财务数据（按公告日入库）"
+        style={{ marginTop: 16 }}
+        extra={<span style={{ color: '#64748b', fontSize: 12 }}>
+          年报 4 月才公布，所以财务因子只能用"当时已宣布"的数字
+        </span>}
+      >
+        <Space wrap style={{ marginBottom: 10 }}>
+          <Button loading={busy === 'fund'} onClick={async () => {
+            setBusy('fund')
+            try {
+              const r = await api.syncFund(2019)
+              message.success(`已排队：${r.task_id}，跑完这里会自动刷新`)
+              let n = 0
+              const timer = setInterval(async () => {
+                n += 1
+                const st = await api.fundStatus()
+                setFund(st)
+                if (n >= 40) { clearInterval(timer); setBusy('') }
+              }, 5000)
+            } catch (e: any) { message.error(e.message); setBusy('') }
+          }}>同步 2019 至今</Button>
+          <span style={{ color: '#5d6c8a', fontSize: 12 }}>
+            已入库 {(fund.rows ?? 0).toLocaleString()} 条 · {(fund.symbols ?? 0)} 只 · {(fund.periods ?? 0)} 个报告期
+            {fund.period_start ? `（${fund.period_start} ~ ${fund.period_end}）` : ''}
+          </span>
+        </Space>
+        <Table
+          size="small" rowKey="item" pagination={false}
+          dataSource={Object.entries(fund.items || {}).map(([k, v]) => ({ item: k, label: (fund.item_labels || {})[k] || k, rows: v }))}
+          locale={{ emptyText: '还没有财务数据，先点上面按钮（约 28 个报告期，几分钟）' }}
+          columns={[
+            { title: '字段', dataIndex: 'item', width: 140 },
+            { title: '含义', dataIndex: 'label' },
+            { title: '条数', dataIndex: 'rows', width: 120, render: (v: number) => v.toLocaleString() },
           ]}
         />
       </Card>

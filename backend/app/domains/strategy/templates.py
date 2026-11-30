@@ -157,4 +157,41 @@ class Strategy:
         return s.rank(axis=1, ascending=True).le(int(ctx.params["top_n"]))
 ''',
     },
+    "quality_value": {
+        "name": "PIT 质量+成长（财务）",
+        "description": "用已公布财报选股：ROE 与净利润同比都在前列的标的等权持有。"
+                       "财务面板按公告日对齐（PIT），不会用到当时还没披露的数字。",
+        "fundamentals": ["roe", "profit_yoy", "revenue_yoy"],
+        "params_schema": {
+            "type": "object",
+            "properties": {
+                "top_n": {"type": "integer", "title": "持仓只数", "default": 20,
+                          "minimum": 5, "maximum": 100},
+                "min_roe": {"type": "number", "title": "ROE 下限（%）", "default": 8.0},
+                "rebalance": {"type": "string", "title": "调仓频率", "default": "monthly",
+                              "enum": ["weekly", "monthly", "quarterly"]},
+            },
+            "required": ["top_n", "min_roe", "rebalance"],
+        },
+        "code": '''"""PIT 质量+成长：ROE 与利润增速双排序"""
+import pandas as pd
+
+
+class Strategy:
+    def generate(self, ctx) -> pd.DataFrame:
+        roe = ctx.data["fund_roe"]
+        yoy = ctx.data["fund_profit_yoy"]
+
+        # 财务面板已按公告日 ffilled：每一格都只含"那天已经公布"的数字。
+        # 没财报的格子是 NaN，不猜不填，直接排除。
+        ok = roe.notna() & yoy.notna() & (roe >= float(ctx.params["min_roe"]))
+        score = roe.rank(axis=1, ascending=False) + yoy.rank(axis=1, ascending=False)
+
+        dates = ctx.rebalance_dates(ctx.params["rebalance"])
+        s = score.loc[score.index.intersection(dates)]
+        m = ok.loc[ok.index.intersection(dates)]
+        s = s.where(m)
+        return s.rank(axis=1, ascending=True).le(int(ctx.params["top_n"]))
+''',
+    },
 }

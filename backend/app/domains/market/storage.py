@@ -38,7 +38,11 @@ def upsert_bars(market: str, freq: str, symbol: str, df: pd.DataFrame, source: s
     df.index.name = "date"
     df = df.copy()
     df["symbol"] = symbol          # 冗余存一列，DuckDB 查询与跨市场合表都要用
-    df.to_parquet(path, engine="pyarrow", compression="snappy")
+    # 原子写：进程被 kill（补数时手动中断很常见）也不能留下半截 parquet，
+    # 否则下次读这个文件直接 "Parquet magic bytes not found"，看起来像数据坏了。
+    tmp = path.with_suffix(".parquet.tmp")
+    df.to_parquet(tmp, engine="pyarrow", compression="snappy")
+    tmp.replace(path)
 
     start = df.index.min().strftime("%Y-%m-%d")
     end = df.index.max().strftime("%Y-%m-%d")
@@ -181,15 +185,31 @@ def dataset_summary(market: str = "cn", freq: str = "1d") -> list[dict]:
 
 def coverage(market: str = "cn", freq: str = "1d") -> dict:
     rows = dataset_summary(market, freq)
+    with get_db() as db:
+        reg = db.execute(
+            "SELECT COUNT(*) n, SUM(CASE WHEN COALESCE(is_active,1)=0 THEN 1 ELSE 0 END) d "
+            "FROM symbols WHERE market=?", (market,)).fetchone()
+        reg_n = int(reg["n"] or 0)
+        delisted_n = int(reg["d"] or 0)
     if not rows:
-        return {"symbols": 0, "rows": 0, "start": None, "end": None, "total_mb": 0.0}
+        return {"symbols": 0, "rows": 0, "start": None, "end": None, "total_mb": 0.0,
+                "registered": reg_n, "delisted_registered": delisted_n,
+                "delisted_with_bars": 0}
     total_rows = sum(r["rows"] for r in rows)
     start = min(r["start_date"] for r in rows if r["start_date"])
     end = max(r["end_date"] for r in rows if r["end_date"])
     size = sum(p.stat().st_size for p in
                (settings.bars_dir / f"market={market}" / f"freq={freq}").glob("*.parquet"))
+    have = {r["symbol"] for r in rows}
+    with get_db() as db:
+        dsyms = {r["symbol"] for r in db.execute(
+            "SELECT symbol FROM symbols WHERE market=? AND COALESCE(is_active,1)=0", (market,))}
     return {"symbols": len(rows), "rows": total_rows, "start": start, "end": end,
-            "total_mb": round(size / 1024 / 1024, 1)}
+            "total_mb": round(size / 1024 / 1024, 1),
+            "registered": reg_n, "delisted_registered": delisted_n,
+            # 退市股有行情的只数：>0 才说明数据层真的做过幸存者偏差的处理
+            "delisted_with_bars": len(dsyms & have),
+            "coverage_pct": round(100 * len(rows) / reg_n, 1) if reg_n else None}
 
 
 def bars_for_chart(symbol: str, start: str, end: str, market: str = "cn", freq: str = "1d") -> list[dict]:

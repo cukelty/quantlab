@@ -296,19 +296,25 @@ class AkshareProvider(DataProvider):
         s = start.replace("-", "")
         e = end.replace("-", "")
 
-        def _get(adjust: str) -> pd.DataFrame:
+        def _get(adjust: str, tries: int = 3) -> pd.DataFrame:
             last: Exception | None = None
-            for attempt in range(3):
+            for attempt in range(tries):
                 try:
                     return ak.stock_zh_a_daily(symbol=code, start_date=s, end_date=e, adjust=adjust)
                 except Exception as exc:  # noqa: BLE001
                     last = exc
-                    time.sleep(1.5 * (attempt + 1))
+                    if attempt + 1 < tries:
+                        time.sleep(0.8 * (attempt + 1))
             raise last if last else RuntimeError("取数失败")
 
         raw = _get("")
-        time.sleep(0.4)
-        hfq = _get("hfq")
+        time.sleep(0.3)
+        # 后复权只用来算 adj_factor：拿不到就按 1.0 处理，绝不为了一个"锦上添花"的
+        # 字段重试三次（那会让每只票白等 9 秒 —— 全市场补数直接多出几小时）
+        try:
+            hfq = _get("hfq", tries=1)
+        except Exception:  # noqa: BLE001
+            hfq = None
         if raw is None or raw.empty:
             return pd.DataFrame()
         raw = raw.copy()

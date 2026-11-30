@@ -25,7 +25,7 @@ jobs:
         run: pytest -q
       - name: 代码风格
         working-directory: backend
-        run: ruff check app tests || true
+        run: ruff check app tests
 
   frontend:
     runs-on: ubuntu-latest

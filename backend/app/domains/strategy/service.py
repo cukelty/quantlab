@@ -10,7 +10,8 @@ from app.domains.auth import service as auth
 from app.domains.strategy import repository as repo
 from app.domains.strategy.templates import TEMPLATES
 
-DEFAULT_STRATEGIES = ["mom_20d", "multi_factor", "dual_ma", "rsi_reversal", "buy_hold"]
+DEFAULT_STRATEGIES = ["mom_20d", "multi_factor", "dual_ma", "rsi_reversal", "buy_hold",
+                      "quality_value"]
 
 
 def seed_defaults() -> None:
@@ -30,6 +31,8 @@ def seed_defaults() -> None:
             "tags": ["template"],
             "params_schema": tpl["params_schema"],
             "created_at": datetime.now().isoformat(timespec="seconds"),
+            # 声明需要的 PIT 财务字段，回测时才会把 fund_* 面板挂到 ctx.data
+            **({"fundamentals": tpl["fundamentals"]} if tpl.get("fundamentals") else {}),
         }
         repo.create(key, meta, tpl["code"])
 
@@ -93,6 +96,7 @@ def create_strategy(sid: str, name: str, template: str, description: str = "") -
         "tags": [template],
         "params_schema": tpl["params_schema"],
         "created_at": datetime.now().isoformat(timespec="seconds"),
+        **({"fundamentals": tpl["fundamentals"]} if tpl.get("fundamentals") else {}),
     }
     repo.create(sid, meta, tpl["code"], owner=auth.current_user_id())
     repo.commit_strategy(sid, f"strategy({sid}): 新建策略（模板 {template}）")

@@ -27,6 +27,10 @@ class CostConfig:
     # 平方根冲击成本：impact = coef_bps * sqrt(成交额/当日成交额) * 成交额
     # 50bps 对应"吃掉 1% 日成交额约 5bp、10% 约 16bp"，与经验值量级相符
     impact_coef_bps: float = 50.0
+    # 连续多少个交易日没有行情就认定"已经不在市场上了"（退市/摘牌/长期停牌），
+    # 按最后有效价清算。不退市也要防：价格冻结的持仓会让净值看起来一动不动，
+    # 而真实世界它可能已经跌到脚踝。
+    delist_days: int = 10
 
     @classmethod
     def from_settings(cls) -> "CostConfig":

@@ -59,6 +59,9 @@ class Settings(BaseSettings):
 
     # ---- 任务执行 ----
     max_workers: int = 2
+    # 拉数是网络 IO，回测是 CPU：分池子跑，否则白天的全市场补数会把回测全堵在队列里
+    max_workers_market: int = 3
+    max_workers_backtest: int = 2
     task_timeout_seconds: int = 1800
     strategy_mem_limit_mb: int = 2048
     # 策略是否在独立子进程执行（False 时退回线程内执行，仅用于排障）

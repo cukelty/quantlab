@@ -100,6 +100,18 @@ def cmd_index(args) -> int:
     return 0
 
 
+def cmd_fundamentals(args) -> int:
+    from app.domains.market import fundamentals
+
+    if args.status:
+        print(json.dumps(fundamentals.status(), ensure_ascii=False, indent=2))
+        return 0
+    out = fundamentals.sync_range(args.start_year, args.end_year,
+                                 progress=lambda p, m: print(f"[{p:5.1f}%] {m}", flush=True))
+    print(json.dumps(out, ensure_ascii=False, indent=2))
+    return 0
+
+
 def sector_help() -> dict:
     return {"usage": ["universe snapshot 000300", "universe snapshot 000905 --name zz500",
                       "universe stats"]}
@@ -136,6 +148,12 @@ def main(argv: list[str] | None = None) -> int:
     uni.add_argument("index", nargs="?", default="000300")
     uni.add_argument("--name", default=None)
     uni.set_defaults(func=cmd_universe)
+
+    fu = sub.add_parser("fundamentals", help="同步 PIT 财务数据（按报告期）")
+    fu.add_argument("start_year", nargs="?", type=int, default=2019)
+    fu.add_argument("end_year", nargs="?", type=int, default=None)
+    fu.add_argument("--status", action="store_true", help="只看现状，不拉数据")
+    fu.set_defaults(func=cmd_fundamentals)
 
     idx = sub.add_parser("index", help="同步指数日线（给基准用）")
     idx.add_argument("codes", nargs="*", default=None,

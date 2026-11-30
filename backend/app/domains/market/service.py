@@ -83,7 +83,11 @@ def update_symbols_table(infos: list[SymbolInfo]) -> None:
             db.execute(
                 """INSERT INTO symbols(market,symbol,name,exchange,board,is_active,updated_at)
                    VALUES(?,?,?,?,?,1,datetime('now'))
-                   ON CONFLICT(market,symbol) DO UPDATE SET name=excluded.name,
+                   ON CONFLICT(market,symbol) DO UPDATE SET
+                     -- custom 池只有代码没有名字，别把 symbols 表里已有的名称冲成股票代码
+                     name=CASE WHEN excluded.name IS NULL OR excluded.name=''
+                                    OR excluded.name=excluded.symbol
+                               THEN symbols.name ELSE excluded.name END,
                      exchange=excluded.exchange, board=excluded.board, updated_at=excluded.updated_at""",
                 (i.market, i.symbol, i.name, i.exchange, i.board),
             )
@@ -158,6 +162,31 @@ def run_update(ctx: TaskContext, payload: dict) -> dict:
 
 
 runner.register("market.update", run_update)
+
+
+def run_fundamentals(ctx: TaskContext, payload: dict) -> dict:
+    """PIT 财务数据同步（按报告期拉业绩报表）。"""
+    from app.domains.market import fundamentals
+
+    start_year = int(payload.get("start_year") or 2019)
+    end_year = payload.get("end_year")
+    out = fundamentals.sync_range(start_year, end_year, progress=ctx.report)
+    ok = [r for r in out if r.get("rows")]
+    return {
+        "periods": len(out),
+        "ok": len(ok),
+        "rows": sum(r.get("rows", 0) for r in ok),
+        "errors": [r for r in out if r.get("error")][:10],
+    }
+
+
+runner.register("market.fundamentals", run_fundamentals)
+
+
+def start_fundamentals(start_year: int = 2019, end_year: int | None = None) -> str:
+    return runner.submit("market.fundamentals",
+                         {"start_year": start_year, "end_year": end_year},
+                         message="等待拉取财务数据")
 
 
 def start_update(universe: str, provider: str, start: str, end: str, sample_size: int) -> str:

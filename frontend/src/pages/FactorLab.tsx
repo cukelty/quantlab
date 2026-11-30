@@ -120,8 +120,9 @@ export default function FactorLab() {
         先判断信号本身有没有预测力，再谈做成策略。IC = 每日横截面秩相关；分层 = 按因子分组后各组净值。
       </div>
       <div style={{ color: '#7f90b0', fontSize: 12, marginTop: 6 }}>
-        当前因子全部来自行情（动量/波动/量价），<b>PIT 财务因子尚未接入</b>——表结构已就位但没有数据源，
-        所以这里不会出现 ROE、估值这类基本面因子。
+        这里的因子全部来自行情（动量/波动/量价）。<b>PIT 财务数据已接入</b>（数据中心可看到入库进度），
+        但财务因子要按公告日对齐才安全，所以它走的是策略侧：在内置策略「PIT 质量+成长（财务）」
+        里用 <span className="ql-mono">ctx.data["fund_roe"]</span> 这类面板，用不到未来数据。
       </div>
 
       <Row gutter={[16, 16]} style={{ marginTop: 14 }}>
