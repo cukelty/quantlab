@@ -222,14 +222,17 @@ def run_backtest(
         st_frame = name_history.st_mask(calendar, list(symbols))
     except Exception:  # noqa: BLE001
         st_frame = pd.DataFrame(False, index=calendar, columns=list(symbols))
-    # 名称只是先验：如果当天整根 K 线的振幅超过 5.2%，那天的限幅一定不是 5%，
+    # 名称只是先验：如果最近 5 个交易日的振幅都超过 5.2%，那期间限幅不可能是 5%，
     # 名称说 ST 也不能按 5% 处理（数据源给的是"当前名字"，历史并不准确）。
+    # 用**过去** 5 天而不是当天全天振幅，否则就等于用当天最高/最低价决定当天开盘能不能买。
     if len(st_frame) and st_frame.to_numpy().any():
         pc_panel = close_px.shift(1)
         high_px = panel["high"].reindex(columns=symbols)
         low_px = panel["low"].reindex(columns=symbols)
-        room_ok = ((high_px / pc_panel - 1).le(0.052)
-                   & (low_px / pc_panel - 1).ge(-0.052))
+        up_ex = high_px / pc_panel - 1
+        dn_ex = low_px / pc_panel - 1
+        room_ok = (up_ex.rolling(5, min_periods=1).max().le(0.052)
+                   & dn_ex.rolling(5, min_periods=1).min().ge(-0.052))
         st_frame = st_frame & room_ok.reindex(index=st_frame.index).fillna(False)
     st_days = int(st_frame.to_numpy().sum()) if len(st_frame) else 0
     default_pct = {s_: limit_pct_of(s_) for s_ in symbols}

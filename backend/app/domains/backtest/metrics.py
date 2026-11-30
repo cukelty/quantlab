@@ -52,9 +52,20 @@ def compute_metrics(eq: pd.Series, bench: pd.Series, turnover_value: float,
     bench_total = float(bench.iloc[-1] / bench.iloc[0] - 1)
     bench_cagr = _annualized_return(bench)
     excess = ann_ret - bench_cagr
-    # 超额收益的波动（简化信息比率）
-    active = (ret - bench_ret.reindex(ret.index).fillna(0))
-    ir = float(active.mean() / active.std() * np.sqrt(TRADING_DAYS)) if active.std() > 0 else 0.0
+    # 超额收益的波动（简化信息比率）。
+    # 只在策略与基准都有数据的日期上比 —— 以前缺的日期按 0 补，等于把"没基准"当成
+    # "基准当天不涨不跌"，信息比率能被抬到 15 这种荒唐值。
+    common = ret.index.intersection(bench_ret.index)
+    bench_coverage = round(len(common) / max(len(ret), 1), 4)
+    if len(common) > 10:
+        active = ret.reindex(common) - bench_ret.reindex(common)
+    else:
+        active = pd.Series(dtype=float)
+    # 分母太小（收益近乎常数）时 IR 没有意义，别报个 500 出来
+    ir = 0.0
+    if len(active) > 1 and active.std() > 1e-6:
+        ir = float(active.mean() / active.std() * np.sqrt(TRADING_DAYS))
+        ir = float(np.clip(ir, -10, 10))
 
     # 显著性校正（DSR）要用到收益分布形状与样本长度
     skew = float(ret.skew()) if len(ret) > 3 else 0.0
@@ -77,6 +88,10 @@ def compute_metrics(eq: pd.Series, bench: pd.Series, turnover_value: float,
         "benchmark_cagr": round(bench_cagr, 4),
         "excess_cagr": round(excess, 4),
         "information_ratio": round(ir, 3),
+        # 基准覆盖不到 95% 的交易日就别信超额：缺的那几天等于没有对比
+        "benchmark_coverage": bench_coverage,
+        "benchmark_warning": (None if bench_coverage >= 0.95 else
+                              f"基准只覆盖 {bench_coverage:.1%} 的交易日，超额收益与信息比率不可靠"),
         "annual_turnover": round(float(ann_turnover), 2),
         "trade_count": int(trade_count),
         "total_fees": round(float(fees), 2),

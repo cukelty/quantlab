@@ -8,6 +8,8 @@
 """
 from __future__ import annotations
 
+import json
+
 import hashlib
 from pathlib import Path
 
@@ -46,20 +48,28 @@ def upsert_bars(market: str, freq: str, symbol: str, df: pd.DataFrame, source: s
 
     start = df.index.min().strftime("%Y-%m-%d")
     end = df.index.max().strftime("%Y-%m-%d")
-    quality = _quality(df)
+    # 落库时就用体检的同一套口径打分（以前这里另有一套 _quality，
+    # 两套口径会打架：重拉一次就把体检的结论覆盖掉，issues 还留着旧的）。
+    from app.domains.market import audit as audit_mod
+
+    graded = audit_mod.audit_frame(df, symbol)
+    quality = graded["grade"]
+    issues = json.dumps(graded["issues"], ensure_ascii=False)
     with get_db() as db:
         db.execute(
-            """INSERT INTO datasets(market,freq,symbol,start_date,end_date,rows,source,quality,updated_at)
-               VALUES(?,?,?,?,?,?,?,?,datetime('now'))
+            """INSERT INTO datasets(market,freq,symbol,start_date,end_date,rows,source,quality,issues,updated_at)
+               VALUES(?,?,?,?,?,?,?,?,?,datetime('now'))
                ON CONFLICT(market,freq,symbol) DO UPDATE SET
                  start_date=excluded.start_date, end_date=excluded.end_date, rows=excluded.rows,
-                 source=excluded.source, quality=excluded.quality, updated_at=excluded.updated_at""",
-            (market, freq, symbol, start, end, len(df), source, quality),
+                 source=excluded.source, quality=excluded.quality, issues=excluded.issues,
+                 updated_at=excluded.updated_at""",
+            (market, freq, symbol, start, end, len(df), source, quality, issues),
         )
-    return {"symbol": symbol, "rows": int(len(df)), "start": start, "end": end, "quality": quality}
+    return {"symbol": symbol, "rows": int(len(df)), "start": start, "end": end,
+            "quality": quality, "issues": graded["issues"]}
 
 
-def _quality(df: pd.DataFrame) -> str:
+def _quality(df: pd.DataFrame) -> str:      # 已被 audit.audit_frame 取代，保留给外部调用
     """轻量质量分级：broken(明显错误) / warn(有缺口) / ok。
 
     两个坑这里都避开了：

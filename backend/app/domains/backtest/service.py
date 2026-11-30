@@ -281,6 +281,14 @@ def run_backtest_task(ctx: TaskContext, payload: dict) -> dict:
         "benchmark_is_index": benchmark.startswith("index:"),
         # 数据缺口本身也是结论的一部分：缺了多少、缺的是不是退市股
         "data_bias": bias,
+        # 哪个撮合引擎、用了哪些规则，必须写在结果里 ——
+        # 向量引擎不判涨跌停/整手/停牌，和逐日引擎不是同一套规则
+        "engine_rules": ({"limit_up_down": True, "lot_size": True, "suspension": True,
+                          "st_limit": True, "note": "逐日逐单撮合，A 股规则完整"}
+                         if engine != "vector" else
+                         {"limit_up_down": False, "lot_size": False, "suspension": False,
+                          "st_limit": False,
+                          "note": "向量引擎按权重换仓，不模拟涨跌停/整手/停牌，只适合筛苗子"}),
         "data_snapshot": data_snapshot_id(),
         "metrics": result.metrics,
         "timeline": result.timeline,

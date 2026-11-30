@@ -153,6 +153,38 @@ export default function RunDetail() {
         </Space>
       </div>
 
+      {res?.engine_rules && !res.engine_rules.limit_up_down ? (
+        <div style={{
+          margin: '0 0 12px', padding: '8px 12px', borderRadius: 6,
+          background: 'rgba(239,68,68,0.10)', border: '1px solid rgba(239,68,68,0.35)',
+          color: '#f87171', fontSize: 12,
+        }}>
+          这次用的是向量引擎：{res.engine_rules.note}。同一策略换逐日引擎结论可能明显变差，
+          别把这里的夏普直接当可交易收益。
+        </div>
+      ) : null}
+
+      {res?.data_bias?.quality?.note ? (
+        <div style={{
+          margin: '0 0 12px', padding: '8px 12px', borderRadius: 6,
+          background: 'rgba(239,68,68,0.08)', border: '1px solid rgba(239,68,68,0.28)',
+          color: '#fca5a5', fontSize: 12,
+        }}>
+          数据体检：{res.data_bias.quality.note}
+          {res.data_bias.quality.blocked?.length ? `（已排除 ${res.data_bias.quality.blocked.slice(0, 6).join('、')}${res.data_bias.quality.blocked_n > 6 ? ' 等' : ''}）` : ''}
+        </div>
+      ) : null}
+
+      {metrics?.benchmark_warning ? (
+        <div style={{
+          margin: '0 0 12px', padding: '8px 12px', borderRadius: 6,
+          background: 'rgba(245,158,11,0.10)', border: '1px solid rgba(245,158,11,0.35)',
+          color: '#f59e0b', fontSize: 12,
+        }}>
+          {metrics.benchmark_warning}
+        </div>
+      ) : null}
+
       {res?.data_bias?.note ? (
         <div style={{
           margin: '0 0 12px', padding: '8px 12px', borderRadius: 6,
