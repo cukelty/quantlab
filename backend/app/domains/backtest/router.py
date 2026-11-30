@@ -48,6 +48,41 @@ def sweep(req: SweepRequest):
     return {"task_id": task_id, "status": "queued"}
 
 
+class WalkForwardRequest(BaseModel):
+    strategy_id: str
+    params: dict = Field(default_factory=dict)
+    param_grid: dict = Field(default_factory=dict, description="参数名 -> 候选值列表")
+    universe: str = "demo"
+    start: str = "2018-01-01"
+    end: str | None = None
+    cost: dict = Field(default_factory=dict)
+    benchmark: str = "ew_bh"
+    mode: str = Field("walkforward", description="walkforward | holdout")
+    n_splits: int = 4
+    train_months: int = 24
+    test_months: int = 6
+    split_ratio: float = 0.7
+    objective: str = Field("sharpe", description="训练段择优指标")
+
+
+@router.post("/walkforward", summary="提交样本外验证（异步）")
+def walkforward(req: WalkForwardRequest):
+    end = req.end or date.today().isoformat()
+    task_id = service.submit_walkforward(
+        req.strategy_id, req.params, req.param_grid, req.universe, req.start, end,
+        req.cost, req.benchmark, req.mode, req.n_splits, req.train_months,
+        req.test_months, req.split_ratio, req.objective)
+    return {"task_id": task_id, "status": "queued"}
+
+
+@router.get("/runs/{run_id}/capacity", summary="容量分析（资金规模放大后重跑）")
+def capacity(run_id: str):
+    try:
+        return service.capacity_analysis(run_id)
+    except ValueError as exc:
+        raise HTTPException(404, str(exc))
+
+
 @router.get("/runs/{run_id}/cost-sensitivity", summary="成本敏感性（1x/2x/3x 重跑）")
 def cost_sensitivity(run_id: str):
     try:

@@ -2,7 +2,7 @@ import { ArrowLeftOutlined, DeleteOutlined, DownloadOutlined } from '@ant-design
 import { Button, Card, Col, Descriptions, Popconfirm, Row, Space, Table, Tabs, Tag, message } from 'antd'
 import { useEffect, useMemo, useState } from 'react'
 import { Link, useNavigate, useParams } from 'react-router-dom'
-import { api, fmtNum, fmtPct } from '../api/client'
+import { api, fmtMoney, fmtNum, fmtPct } from '../api/client'
 import Chart from '../components/Chart'
 
 const METRICS: [string, string, 'pct' | 'num' | 'int'][] = [
@@ -22,6 +22,9 @@ export default function RunDetail() {
   const { id = '' } = useParams()
   const nav = useNavigate()
   const [run, setRun] = useState<any>(null)
+  const [cost, setCost] = useState<any[] | null>(null)
+  const [cap, setCap] = useState<any[] | null>(null)
+  const [busy, setBusy] = useState<string>('')
 
   useEffect(() => {
     api.run(id).then(setRun).catch((e) => message.error(e.message))
@@ -158,6 +161,89 @@ export default function RunDetail() {
         <div style={{ color: '#64748b', fontSize: 12 }}>
           划重点：<b>扣费后、含滑点、按次日开盘成交</b>。基准为同标的池等权买入持有。
         </div>
+      </Card>
+
+
+      <Card
+        className="panel"
+        title="稳健性检查"
+        style={{ marginTop: 16 }}
+        extra={<span style={{ color: '#64748b', fontSize: 12 }}>改成本 / 改资金规模各重跑一遍，看结论是否还站得住</span>}
+      >
+        <Space style={{ marginBottom: 12 }}>
+          <Button
+            loading={busy === 'cost'}
+            onClick={async () => {
+              setBusy('cost')
+              try {
+                const r = await api.costSensitivity(run.id)
+                setCost(r.rows)
+              } catch (e: any) {
+                message.error(e.message)
+              } finally {
+                setBusy('')
+              }
+            }}
+          >
+            成本敏感性（1× / 2× / 3×）
+          </Button>
+          <Button
+            loading={busy === 'cap'}
+            onClick={async () => {
+              setBusy('cap')
+              try {
+                const r = await api.capacity(run.id)
+                setCap(r.rows)
+              } catch (e: any) {
+                message.error(e.message)
+              } finally {
+                setBusy('')
+              }
+            }}
+          >
+            容量分析（1M→50M）
+          </Button>
+        </Space>
+        <Row gutter={[16, 16]}>
+          <Col xs={24} lg={12}>
+            {cost && (
+              <Table
+                size="small"
+                rowKey="cost_multiple"
+                pagination={false}
+                dataSource={cost}
+                columns={[
+                  { title: '成本倍数', dataIndex: 'cost_multiple', render: (v) => `${v}×` },
+                  { title: '年化', dataIndex: 'annual_return', render: (v: number) => <span className={v >= 0 ? 'pos' : 'neg'}>{fmtPct(v)}</span> },
+                  { title: '夏普', dataIndex: 'sharpe', render: (v: number) => fmtNum(v, 2) },
+                  { title: '超额年化', dataIndex: 'excess_cagr', render: (v: number) => fmtPct(v) },
+                ]}
+              />
+            )}
+          </Col>
+          <Col xs={24} lg={12}>
+            {cap && (
+              <Table
+                size="small"
+                rowKey="multiple"
+                pagination={false}
+                dataSource={cap}
+                columns={[
+                  { title: '资金规模', dataIndex: 'capital', render: (v) => fmtMoney(v) },
+                  { title: '年化', dataIndex: 'annual_return', render: (v: number) => <span className={v >= 0 ? 'pos' : 'neg'}>{fmtPct(v)}</span> },
+                  { title: '夏普', dataIndex: 'sharpe', render: (v: number) => fmtNum(v, 2) },
+                  { title: '累计费用', dataIndex: 'fees', render: (v) => fmtMoney(v) },
+                ]}
+              />
+            )}
+          </Col>
+        </Row>
+        {cost && (
+          <div style={{ color: '#64748b', fontSize: 12, marginTop: 8 }}>
+            成本翻倍后年化衰减 {(Math.abs(cost[1]?.annual_return - cost[0]?.annual_return) * 100).toFixed(2)} 个百分点；
+            衰减越快，说明收益越依赖低费率假设。
+          </div>
+        )}
       </Card>
 
       <Row gutter={[16, 16]} style={{ marginTop: 16 }}>

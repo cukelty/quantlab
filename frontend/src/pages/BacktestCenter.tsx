@@ -36,6 +36,7 @@ export default function BacktestCenter() {
     form.setFieldsValue({
       universe: 'demo',
       range: [dayjs('2019-01-01'), dayjs()],
+      benchmark: 'ew_bh',
       initial_cash: 1000000,
       commission_rate: 0.00025,
       slippage_bps: 5,
@@ -50,6 +51,7 @@ export default function BacktestCenter() {
       const { task_id } = await api.runBacktest({
         strategy_id: v.strategy_id,
         params: v.params || {},
+        benchmark: v.benchmark,
         universe: v.universe,
         start: v.range[0].format('YYYY-MM-DD'),
         end: v.range[1].format('YYYY-MM-DD'),
@@ -113,6 +115,19 @@ export default function BacktestCenter() {
                 <Col span={12}><Form.Item name="slippage_bps" label="滑点(bps)"><InputNum max={200} /></Form.Item></Col>
               </Row>
               <Form.Item name="commission_rate" label="佣金率"><InputNum step={0.00005} max={0.01} /></Form.Item>
+              <Form.Item
+                name="benchmark"
+                label="基准口径"
+                tooltip="等权买入持有：期初等权买入整池不动；日度再平衡会高估基准波动"
+              >
+                <Select
+                  options={[
+                    { value: 'ew_bh', label: '等权买入持有（推荐）' },
+                    { value: 'ew_daily', label: '等权日度再平衡' },
+                    { value: 'none', label: '不计算基准' },
+                  ]}
+                />
+              </Form.Item>
               <Button type="primary" block icon={<PlayCircleOutlined />} loading={running} onClick={submit}>
                 {running ? '回测执行中…' : '提交回测'}
               </Button>

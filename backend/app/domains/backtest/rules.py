@@ -5,6 +5,8 @@
 """
 from __future__ import annotations
 
+import math
+
 from dataclasses import asdict, dataclass, field
 
 from app.core.config import settings
@@ -22,6 +24,9 @@ class CostConfig:
     max_volume_participation: float = 0.1  # 单日最多吃掉当日成交量的 10%
     lot_size: int = 100
     min_trade_value: float = 1000.0      # 低于该金额不调仓，抑制无效换手
+    # 平方根冲击成本：impact = coef_bps * sqrt(成交额/当日成交额) * 成交额
+    # 50bps 对应"吃掉 1% 日成交额约 5bp、10% 约 16bp"，与经验值量级相符
+    impact_coef_bps: float = 50.0
 
     @classmethod
     def from_settings(cls) -> "CostConfig":
@@ -34,6 +39,7 @@ class CostConfig:
             slippage_bps=settings.slippage_bps,
             max_volume_participation=settings.max_volume_participation,
             lot_size=settings.lot_size,
+            impact_coef_bps=settings.impact_coef_bps,
         )
 
     def to_dict(self) -> dict:
@@ -82,6 +88,19 @@ def buy_cost(value: float, cfg: CostConfig) -> float:
 def sell_cost(value: float, cfg: CostConfig) -> float:
     commission = max(value * cfg.commission_rate, cfg.commission_min)
     return commission + value * cfg.transfer_fee_rate + value * cfg.stamp_duty_rate
+
+
+def impact_cost(value: float, day_amount: float, cfg: CostConfig) -> float:
+    """平方根冲击成本：大资金无法按"所见即所得"的价格成交。
+
+    value      本次成交金额
+    day_amount 当日该标的成交额（缺失时退化为 0，即不计冲击）
+    """
+    coef = cfg.impact_coef_bps
+    if coef <= 0 or not day_amount or not math.isfinite(float(day_amount)) or day_amount <= 0:
+        return 0.0
+    participation = min(float(value) / float(day_amount), 1.0)
+    return coef / 10000.0 * math.sqrt(participation) * float(value)
 
 
 def exec_price(price: float, side: str, cfg: CostConfig) -> float:

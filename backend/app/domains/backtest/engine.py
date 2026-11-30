@@ -19,7 +19,7 @@ import pandas as pd
 from app.domains.backtest.context import Context
 from app.domains.backtest.metrics import compute_metrics
 from app.domains.backtest.rules import (
-    CostConfig, buy_cost, exec_price, is_limit_down, is_limit_up,
+    CostConfig, buy_cost, exec_price, impact_cost, is_limit_down, is_limit_up,
     max_shares_by_volume, round_lot, sell_cost,
 )
 
@@ -115,6 +115,7 @@ def run_backtest(
     close_px = panel["close"].reindex(columns=symbols)
     close_adj = panel["close_adj"].reindex(columns=symbols)
     volume = panel["volume"].reindex(columns=symbols)
+    amount = panel["amount"].reindex(columns=symbols)
 
     # ---- 估值价：停牌/缺失日用最后有效价 ----
     mark_close = close_px.ffill()
@@ -161,6 +162,7 @@ def run_backtest(
         mo = mark_open.loc[d]
         mc = mark_close.loc[d]
         v = volume.loc[d]
+        amt = amount.loc[d]
         pc = prev_close.loc[d]
 
         if d in schedule:
@@ -204,7 +206,7 @@ def run_backtest(
                     continue
                 ep = exec_price(px, "sell", cfg)
                 gross = shares * ep
-                fee = sell_cost(gross, cfg)
+                fee = sell_cost(gross, cfg) + impact_cost(gross, amt.get(s, 0), cfg)
                 cash += gross - fee
                 fees_total += fee
                 turnover_value += gross
@@ -255,7 +257,7 @@ def run_backtest(
                 if shares < cfg.lot_size:
                     continue
                 gross = shares * ep
-                fee = buy_cost(gross, cfg)
+                fee = buy_cost(gross, cfg) + impact_cost(gross, amt.get(s, 0), cfg)
                 cash -= gross + fee
                 fees_total += fee
                 turnover_value += gross

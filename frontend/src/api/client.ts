@@ -63,6 +63,15 @@ export const api = {
   run: (id: string) => get(`/api/backtest/runs/${id}`),
   deleteRun: (id: string) => del(`/api/backtest/runs/${id}`),
 
+  // 因子
+  factors: () => get('/api/factors'),
+  analyzeFactor: (body: any) => post('/api/factors/analyze', body),
+
+  // 方法论验证
+  walkforward: (body: any) => post('/api/backtest/walkforward', body),
+  costSensitivity: (id: string) => get(`/api/backtest/runs/${id}/cost-sensitivity`),
+  capacity: (id: string) => get(`/api/backtest/runs/${id}/capacity`),
+
   // 实验
   compare: (ids: string[]) => get(`/api/experiment/compare?run_ids=${ids.join(',')}`),
   savedExperiments: () => get('/api/experiment/saved'),

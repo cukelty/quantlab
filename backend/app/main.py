@@ -17,6 +17,7 @@ from fastapi.staticfiles import StaticFiles
 from app.core.config import settings
 from app.domains.backtest.router import router as backtest_router
 from app.domains.experiment.router import router as experiment_router
+from app.domains.factor.router import router as factor_router
 from app.domains.market.router import router as market_router
 from app.domains.strategy.router import router as strategy_router
 from app.domains.strategy.service import seed_defaults
@@ -57,7 +58,8 @@ app.add_middleware(
     allow_headers=["*"],
 )
 
-for r in (system_router, market_router, strategy_router, backtest_router, experiment_router):
+for r in (system_router, market_router, strategy_router, backtest_router,
+          experiment_router, factor_router):
     app.include_router(r)
 
 

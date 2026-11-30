@@ -1,6 +1,6 @@
 import {
   ApiOutlined, AreaChartOutlined, DatabaseOutlined, ExperimentOutlined,
-  FundOutlined, HomeOutlined, SettingOutlined, ThunderboltOutlined,
+  FundOutlined, HomeOutlined, LineChartOutlined, SafetyOutlined, SettingOutlined, ThunderboltOutlined,
 } from '@ant-design/icons'
 import { Layout, Menu, Tag } from 'antd'
 import { useEffect, useState } from 'react'
@@ -9,11 +9,13 @@ import { api } from './api/client'
 import BacktestCenter from './pages/BacktestCenter'
 import DataCenter from './pages/DataCenter'
 import Experiments from './pages/Experiments'
+import FactorLab from './pages/FactorLab'
 import Overview from './pages/Overview'
 import RunDetail from './pages/RunDetail'
 import Settings from './pages/Settings'
 import StrategyCenter from './pages/StrategyCenter'
 import StrategyDetail from './pages/StrategyDetail'
+import Validation from './pages/Validation'
 
 const { Sider, Header, Content } = Layout
 
@@ -22,6 +24,8 @@ const NAV = [
   { key: '/data', icon: <DatabaseOutlined />, label: '数据中心' },
   { key: '/strategies', icon: <ThunderboltOutlined />, label: '策略中心' },
   { key: '/backtests', icon: <AreaChartOutlined />, label: '回测中心' },
+  { key: '/factors', icon: <LineChartOutlined />, label: '因子实验室' },
+  { key: '/validation', icon: <SafetyOutlined />, label: '验证工作台' },
   { key: '/experiments', icon: <ExperimentOutlined />, label: '实验对比' },
   { key: '/settings', icon: <SettingOutlined />, label: '设置' },
 ]
@@ -82,6 +86,8 @@ export default function App() {
             <Route path="/strategies/:id" element={<StrategyDetail />} />
             <Route path="/backtests" element={<BacktestCenter />} />
             <Route path="/backtests/:id" element={<RunDetail />} />
+            <Route path="/factors" element={<FactorLab />} />
+            <Route path="/validation" element={<Validation />} />
             <Route path="/experiments" element={<Experiments />} />
             <Route path="/settings" element={<Settings />} />
           </Routes>

@@ -316,3 +316,132 @@ def cost_sensitivity(run_id: str) -> dict:
     if d1 is not None and d2 is not None and abs(d1) > 1e-9:
         decay = round((d2 - d1) / abs(d1), 4)
     return {"rows": rows, "return_decay_1x_to_2x": decay}
+
+# --------------------------------------------------------------------------
+# Walk-forward / 样本内外
+# --------------------------------------------------------------------------
+def _build_weights_matrix(panel, sid: str, base: dict, grid: dict,
+                          ctx: TaskContext) -> tuple[dict[str, pd.DataFrame], list[str]]:
+    """对参数网格里每个组合算一次全区间权重（信号只算一次，窗口复用）。"""
+    import itertools as _it
+
+    keys = list(grid.keys())
+    combos = list(_it.product(*[grid[k] for k in keys])) if keys else [()]
+    if len(combos) > 24:
+        raise ValueError(f"参数组合 {len(combos)} 组，walk-forward 上限 24 组，请缩小网格")
+
+    from app.domains.backtest.context import Context
+
+    weights = {}
+    for i, vals in enumerate(combos, start=1):
+        params = {**base, **dict(zip(keys, vals))}
+        label = ", ".join(f"{k}={v}" for k, v in zip(keys, vals)) or "default"
+        w = _generate(panel, list(panel["close_adj"].columns), sid, params, ctx)
+        w = w.copy()
+        w.index = pd.to_datetime(w.index)
+        weights[label] = w
+        ctx.report(10 + 25 * i / len(combos), f"信号计算 {i}/{len(combos)}")
+    return weights, keys
+
+
+def run_walkforward_task(ctx: TaskContext, payload: dict) -> dict:
+    from app.domains.backtest import walkforward as wf
+
+    sid = payload["strategy_id"]
+    universe = payload.get("universe") or "demo"
+    start = payload["start"]
+    end = payload["end"]
+    benchmark = payload.get("benchmark") or "ew_bh"
+    cost = CostConfig(**{**CostConfig.from_settings().to_dict(), **(payload.get("cost") or {})})
+
+    meta = strategy_service.get_strategy(sid)
+    defaults = strategy_service.defaults_from_schema(meta.get("params_schema") or {})
+    base = {**defaults, **(payload.get("params") or {})}
+
+    symbols = [s.symbol for s in market_service.resolve_universe(universe)]
+    ctx.report(8, "加载行情 ...")
+    panel, symbols = _load_data(symbols, start, end)
+
+    grid = payload.get("param_grid") or {}
+    weights, keys = _build_weights_matrix(panel, sid, base, grid, ctx)
+
+    mode = payload.get("mode") or "walkforward"
+    ctx.report(40, "样本外验证 ...")
+    if mode == "holdout":
+        first = next(iter(weights.values()))
+        out = wf.split_holdout(panel, symbols, first, start, end, cost, benchmark,
+                               float(payload.get("split_ratio") or 0.7))
+        out["mode"] = "holdout"
+        return out
+
+    windows = wf.build_windows(start, end,
+                               int(payload.get("n_splits") or 4),
+                               int(payload.get("train_months") or 24),
+                               int(payload.get("test_months") or 6))
+    out = wf.walk_forward(panel, symbols, weights, windows, cost, benchmark,
+                          payload.get("objective") or "sharpe")
+    out["mode"] = "walkforward"
+    out["grid_keys"] = keys
+    out["base_params"] = base
+    ctx.report(96, "汇总 ...")
+    return out
+
+
+runner.register("backtest.walkforward", run_walkforward_task)
+
+
+def submit_walkforward(strategy_id: str, params: dict, param_grid: dict, universe: str,
+                       start: str, end: str, cost: dict | None = None,
+                       benchmark: str = "ew_bh", mode: str = "walkforward",
+                       n_splits: int = 4, train_months: int = 24, test_months: int = 6,
+                       split_ratio: float = 0.7, objective: str = "sharpe") -> str:
+    return runner.submit(
+        "backtest.walkforward",
+        {"strategy_id": strategy_id, "params": params, "param_grid": param_grid,
+         "universe": universe, "start": start, "end": end, "cost": cost or {},
+         "benchmark": benchmark, "mode": mode, "n_splits": n_splits,
+         "train_months": train_months, "test_months": test_months,
+         "split_ratio": split_ratio, "objective": objective},
+        message="等待执行",
+    )
+
+
+# --------------------------------------------------------------------------
+# 容量分析：同样的策略，资金规模放大后还能不能跑
+# --------------------------------------------------------------------------
+def capacity_analysis(run_id: str, multiples: tuple[float, ...] = (1, 5, 20, 50)) -> dict:
+    d = get_run(run_id)
+    if not d:
+        raise ValueError("回测不存在")
+    base_cost = d.get("cost_config") or {}
+    bench = (d.get("result") or {}).get("benchmark", "ew_bh")
+    base_cash = float(base_cost.get("initial_cash") or settings.initial_cash)
+
+    rows = []
+    for mult in multiples:
+        cost = dict(base_cost)
+        cost["initial_cash"] = base_cash * mult
+        try:
+            res = run_backtest_task(
+                TaskContext(task_id=f"cap-{run_id}-{mult}", payload={}),
+                {"strategy_id": d["strategy_id"], "params": d.get("params") or {},
+                 "universe": d.get("universe"), "start": d["start_date"], "end": d["end_date"],
+                 "cost": cost, "benchmark": bench},
+            )
+            m = res.get("metrics") or {}
+            rows.append({"capital": round(base_cash * mult, 0), "multiple": mult,
+                         "run_id": res["run_id"],
+                         "annual_return": m.get("annual_return"),
+                         "sharpe": m.get("sharpe"),
+                         "fees": m.get("total_fees")})
+        except Exception as exc:  # noqa: BLE001
+            rows.append({"capital": round(base_cash * mult, 0), "multiple": mult,
+                         "error": str(exc)[:200]})
+
+    ok = [r for r in rows if r.get("annual_return") is not None]
+    decay = None
+    if len(ok) >= 2:
+        first, last = ok[0]["annual_return"], ok[-1]["annual_return"]
+        decay = round(last - first, 4)
+    return {"rows": rows, "base_capital": base_cash,
+            "return_decay_largest_vs_base": decay}

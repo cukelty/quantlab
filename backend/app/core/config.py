@@ -45,6 +45,8 @@ class Settings(BaseSettings):
     slippage_bps: float = 5.0
     max_volume_participation: float = 0.1
     lot_size: int = 100
+    # 平方根冲击成本系数（bps），0 表示关闭
+    impact_coef_bps: float = 50.0
 
     # ---- 任务执行 ----
     max_workers: int = 2

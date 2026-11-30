@@ -112,6 +112,47 @@ GET  /api/system/tasks/{task_id}
  "benchmark_cagr":0.113,"final_equity":1994921.6}
 ```
 
+## 4.1 因子与方法论验证接口（v0.2 新增）
+
+| 方法 | 路径 | 说明 |
+|---|---|---|
+| GET | `/api/factors` | 因子清单（名称/标签/分类/参数/说明） |
+| POST | `/api/factors/analyze` | IC 时序 + IC 衰减 + 分层净值 + 单调性 |
+| POST | `/api/backtest/walkforward` | 提交样本外验证（walk-forward / 70-30 切分），异步 |
+| GET | `/api/backtest/runs/{id}/cost-sensitivity` | 1×/2×/3× 成本重跑 |
+| GET | `/api/backtest/runs/{id}/capacity` | 资金规模 1M→50M 重跑，看冲击成本侵蚀 |
+| GET | `/api/market/fingerprint` | 行情内容指纹（快照可复现性） |
+| GET | `/api/market/calendar` | 交易日历状态（来源/区间/天数） |
+
+**因子分析请求**
+
+```json
+{"factor": "mom_120", "factors": null, "universe": "demo",
+ "start": "2019-01-01", "end": "2026-11-30",
+ "horizon": 5, "groups": 5, "params": {}}
+```
+
+`factors` 非空时走多因子等权合成（各因子横截面 z-score 后平均），`factor` 被忽略。
+
+**walk-forward 请求**
+
+```json
+{"strategy_id": "mom_20d", "params": {}, "param_grid": {"top_n": [5, 8, 12]},
+ "start": "2019-01-01", "end": "2026-11-30",
+ "mode": "walkforward", "n_splits": 4, "train_months": 24, "test_months": 6,
+ "objective": "sharpe", "benchmark": "ew_bh"}
+```
+
+返回 `windows[]`（每窗口选中的参数、训练得分、测试表现）、`oos_curve[]`（拼接的样本外净值）
+与 `summary.retention`（测试段夏普 / 训练段夏普，<0.5 视为过拟合）。
+
+## 4.2 metrics 口径变更（P0 起）
+
+- `benchmark_cagr` 默认口径为**等权买入持有**（`ew_bh`），不再是日度再平衡
+- `metrics.benchmark_mode` 会标注本次使用的口径
+- 引擎版本进入 `run_id`，引擎升级后旧结果不会被错误复用
+- 净值估值改用**前复权收盘价的最后有效值**，停牌股不再从净值中消失
+
 ## 5. 前端约定
 
 - 所有请求走 `/api`；开发态由 Vite 代理到 `127.0.0.1:8000`
