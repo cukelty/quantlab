@@ -21,7 +21,6 @@ export default function Overview() {
     try {
       const d = await api.dashboard()
       setDash(d)
-      setProviders(await api.providers())
       const ok = (d.recent_runs || []).find((r: any) => r.status === 'success')
       if (ok) setLatestRun(await api.run(ok.id))
     } catch (e: any) {
@@ -29,6 +28,9 @@ export default function Overview() {
     } finally {
       setLoading(false)
     }
+    // 数据源探测在后端要 40–60 秒（baostock 登录超时）。它只影响底部那张状态卡，
+    // 绝不能放在关键路径上——放前面会把"最近表现"整块卡成空白。
+    api.providers().then(setProviders).catch(() => setProviders([]))
   }
 
   useEffect(() => {

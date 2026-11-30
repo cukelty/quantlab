@@ -260,3 +260,34 @@ queued/running 删了会让前端轮询 404、把活着的任务变成孤儿。�
   大池 3-5 分钟，浏览器大概率超时。改成任务 + 轮询是一条完整链路，同样留到下一批。
 
 全量 **95 passed**（88 → 93 → 95），`ruff check` 全过，`tsc --noEmit` + `vite build` 通过。
+
+## 11.8 追加：首页"最近表现"永远是空的（真 bug）
+
+修完前面几条后走查首页，发现"最近回测年化"是 `—`、"最近表现"显示"还没有回测结果，去回测中心跑一次"，
+而下面"最近回测"表格里明明有 60 次记录。
+
+原因是这一段：
+
+```ts
+const d = await api.dashboard()
+setProviders(await api.providers())      // ← 卡在这里 40–60 秒
+const ok = (d.recent_runs || []).find(...)
+if (ok) setLatestRun(await api.run(ok.id))   // ← 永远执行不到
+```
+
+`/api/market/providers` 每次都现场探测 baostock 登录 + akshare 握手，实测 **40–58 秒**，
+（`curl -w %{time_total}` 量的）。它只影响页面底部一张"数据源状态"卡，
+却被放在首屏关键路径的最前面，把后面所有数据都堵死了。
+
+两侧都改：
+
+1. **后端**：`provider_status()` 加 5 分钟 TTL 缓存 + 结果落盘到 `data/meta/provider_status.json`，
+   过期后由后台线程刷新、当次请求直接返回旧值。启动时预热一次。实测从 58s 降到 **0.002s**。
+2. **前端**：providers 请求移出关键路径，独立 `then/catch`，慢或失败都不影响主数据渲染。
+
+修后首页：年化 13.2% / 净值曲线 / 最近回测表格全部正常。
+
+这条也说明一件事：**慢接口 + 串行 await = 页面"没数据"**，用户看到的不是"加载慢"而是"功能不存在"。
+凡是超过 1 秒的探测类接口，都不该出现在首屏 await 链里。
+
+全量 **96 passed**。

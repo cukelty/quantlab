@@ -16,8 +16,10 @@
 from __future__ import annotations
 
 import hashlib
+import json
 import socket
 import threading
+import time
 from abc import ABC, abstractmethod
 from dataclasses import dataclass
 from datetime import date
@@ -350,7 +352,18 @@ def get_provider(name: str = "auto") -> DataProvider:
     return SyntheticProvider()
 
 
-def provider_status() -> list[dict]:
+_STATUS_TTL = 300.0          # 探测结果 5 分钟内复用
+_status_lock = threading.Lock()
+_status_memo: dict = {"at": 0.0, "items": []}
+_status_refreshing = False
+
+
+def _status_file():
+    from app.core.config import settings
+    return settings.data_dir / "meta" / "provider_status.json"
+
+
+def _probe() -> list[dict]:
     out = []
     for name, cls in (("synthetic", SyntheticProvider), ("baostock", BaostockProvider),
                       ("akshare", AkshareProvider)):
@@ -361,6 +374,57 @@ def provider_status() -> list[dict]:
             ok, msg = False, str(exc)
         out.append({"name": name, "available": ok, "message": msg})
     return out
+
+
+def _refresh_status() -> None:
+    """真去探测（慢：baostock 登录 + akshare 握手，实测 40–60 秒）。"""
+    global _status_refreshing
+    items = _probe()
+    now = time.time()
+    with _status_lock:
+        _status_memo["items"] = items
+        _status_memo["at"] = now
+        _status_refreshing = False
+    try:                                   # 落盘：下次进程启动也能秒回
+        f = _status_file()
+        f.parent.mkdir(parents=True, exist_ok=True)
+        f.write_text(json.dumps({"at": now, "items": items}, ensure_ascii=False))
+    except OSError:
+        pass
+
+
+def provider_status(wait: bool = False) -> list[dict]:
+    """数据源可用性。
+
+    **这个接口必须秒回**：探测要 40–60 秒（baostock 登录超时），而首页把它放在关键路径上，
+    一次 await 就把"最近表现"整块卡没了。所以：有缓存直接回，过期了在后台刷。
+    wait=True 才同步等探测结果（只有排障脚本用）。
+    """
+    global _status_refreshing
+    if wait:
+        _refresh_status()
+        return list(_status_memo["items"])
+
+    if not _status_memo["items"]:          # 冷启动：先看看上次落盘的结果
+        try:
+            raw = json.loads(_status_file().read_text())
+            _status_memo["items"] = raw.get("items") or []
+            _status_memo["at"] = float(raw.get("at") or 0)
+        except (OSError, ValueError):
+            pass
+
+    stale = time.time() - _status_memo["at"] > _STATUS_TTL
+    if not _status_memo["items"]:
+        _refresh_status()                  # 全新机器、无历史文件：只能等这一次
+    elif stale and not _status_refreshing:
+        with _status_lock:
+            if not _status_refreshing:
+                _status_refreshing = True
+                threading.Thread(target=_refresh_status, name="provider-status", daemon=True).start()
+
+    at = _status_memo["at"]
+    return [{**it, "checked_at": time.strftime("%Y-%m-%dT%H:%M:%S", time.localtime(at)) if at else None}
+            for it in _status_memo["items"]]
 
 
 def today_str() -> str:

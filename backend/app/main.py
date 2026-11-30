@@ -48,6 +48,13 @@ async def lifespan(app: FastAPI):
     runner.recover_stale()
     seed_defaults()
 
+    # 数据源探测要 40–60 秒（baostock 登录超时），启动时就在后台跑掉，
+    # 免得第一个打开首页的人替全站等这一次。
+    import threading as _threading
+    from app.domains.market import providers as _providers
+    _threading.Thread(target=lambda: _providers.provider_status(wait=True),
+                      name="provider-probe", daemon=True).start()
+
     task = None
     if settings.scheduler_enabled:
         task = asyncio.create_task(scheduler.loop())

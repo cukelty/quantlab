@@ -122,3 +122,29 @@ def test_purge_only_removes_finished_tasks(sandbox):
 
     # 传 running 也不能删
     assert runner.purge(("running",)) == 0
+
+
+def test_provider_status_is_cached_not_reprobed(monkeypatch, tmp_path):
+    """数据源探测要 40–60 秒，不能每次请求都探一遍。
+
+    首页把它当普通请求调，一次 await 就把"最近表现"整块卡成空白（真实踩过）。
+    这里锁住：TTL 内只探一次。
+    """
+    from app.domains.market import providers as prov
+
+    calls = {"n": 0}
+
+    def fake_probe():
+        calls["n"] += 1
+        return [{"name": "synthetic", "available": True, "message": "ok"}]
+
+    monkeypatch.setattr(prov, "_probe", fake_probe)
+    monkeypatch.setattr(prov, "_status_memo", {"at": 0.0, "items": []})
+    monkeypatch.setattr(prov, "_status_file", lambda: tmp_path / "ps.json")
+
+    first = prov.provider_status()
+    prov.provider_status()
+    prov.provider_status()
+    assert calls["n"] == 1, f"重复探测了 {calls['n']} 次"
+    assert first[0]["name"] == "synthetic"
+    assert (tmp_path / "ps.json").exists(), "探测结果要落盘，重启后首次请求才能秒回"
