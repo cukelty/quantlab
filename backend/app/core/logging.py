@@ -32,5 +32,8 @@ def setup(log_dir: Path, level: int = logging.INFO, max_bytes: int = 5 * 1024 * 
 
     root.setLevel(level)
     logging.getLogger("uvicorn.access").setLevel(logging.WARNING)
+    # 第三方网络库的 DEBUG 对排障没帮助，只会把跑批日志淹掉
+    for noisy in ("urllib3", "charset_normalizer", "akshare", "requests", "matplotlib"):
+        logging.getLogger(noisy).setLevel(logging.WARNING)
     root._quantlab_configured = True  # type: ignore[attr-defined]
     root.info("日志已启用：%s", log_dir / "quantlab.log")

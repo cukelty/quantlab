@@ -14,6 +14,7 @@ export default function DataCenter() {
   const [stats, setStats] = useState<any>(null)
   const [synced, setSynced] = useState<any>(null)
   const [busy, setBusy] = useState('')
+  const [idx, setIdx] = useState<any[]>([])
   const [providers, setProviders] = useState<any[]>([])
   const [task, setTask] = useState<any>(null)
   const [running, setRunning] = useState(false)
@@ -254,6 +255,38 @@ export default function DataCenter() {
             </div>
           </Col>
         </Row>
+      </Card>
+
+      <Card
+        className="panel"
+        title="指数日线（回测基准）"
+        style={{ marginTop: 16 }}
+        extra={<span style={{ color: '#64748b', fontSize: 12 }}>有了指数，才能说"跑赢沪深300"</span>}
+      >
+        <Space wrap style={{ marginBottom: 10 }}>
+          {['000300', '000905'].map((code) => (
+            <Button key={code} loading={busy === `idx${code}`} onClick={async () => {
+              setBusy(`idx${code}`)
+              try {
+                const r = await api.syncIndex(code)
+                message.success(`${r.name} ${code}：${r.rows} 行，${r.start} ~ ${r.end}`)
+                setIdx(await api.indexList())
+              } catch (e: any) { message.error(e.message) } finally { setBusy('') }
+            }}>同步 {code}</Button>
+          ))}
+        </Space>
+        <Table
+          size="small" rowKey="code" pagination={false} dataSource={idx}
+          locale={{ emptyText: '还没同步指数，先点上面按钮' }}
+          columns={[
+            { title: '代码', dataIndex: 'code' },
+            { title: '名称', dataIndex: 'name' },
+            { title: '行数', dataIndex: 'rows', width: 90 },
+            { title: '起始', dataIndex: 'start', width: 110 },
+            { title: '最新', dataIndex: 'end', width: 110 },
+            { title: '状态', dataIndex: 'rows', width: 90, render: (v: number) => v > 0 ? <Tag color="green">可用</Tag> : <Tag>缺</Tag> },
+          ]}
+        />
       </Card>
 
       <Card className="panel" title="数据源说明" style={{ marginTop: 16 }}>

@@ -1,6 +1,8 @@
 """系统接口：健康检查、任务、仪表盘、配置。"""
 from __future__ import annotations
 
+import threading
+
 from fastapi import APIRouter, HTTPException
 
 from app.core.config import settings
@@ -43,9 +45,22 @@ def jobs():
 
 
 @router.post("/jobs/run", summary="手动触发日终任务（排障/补跑用）")
-def run_job(force: bool = True, universe: str | None = None):
+def run_job(force: bool = True, universe: str | None = None, background: bool = False):
+    """默认同步跑完返回结果；`background=true` 立刻返回、结果看 GET /jobs。
+
+    全市场增量拉数是分钟级的，同步等会让浏览器超时、用户以为没跑 ——
+    前端一律用 background=true，再轮询 job_runs。
+    """
     from app.infra import scheduler
 
+    if background:
+        if scheduler.is_running():
+            return {"started": False, "reason": "日终任务正在运行中，稍后看结果即可"}
+        threading.Thread(
+            target=scheduler.run_daily, kwargs={"universe": universe, "force": force},
+            name="daily-job-manual", daemon=True,
+        ).start()
+        return {"started": True, "universe": universe or settings.daily_universe}
     return scheduler.run_daily(universe=universe, force=force)
 
 

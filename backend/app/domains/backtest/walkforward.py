@@ -57,19 +57,20 @@ def _slice_panel(panel: dict[str, pd.DataFrame], start: str, end: str) -> dict[s
     return out
 
 
-def _run_segment(panel, symbols, weights, start, end, cfg, benchmark, meta):
+def _run_segment(panel, symbols, weights, start, end, cfg, benchmark, meta, bench_index=None):
     seg_panel = _slice_panel(panel, start, end)
     if len(seg_panel["open"].index) < 2:
         raise ValueError(f"窗口 {start}~{end} 无足够数据")
     return run_backtest(seg_panel, symbols, weights=weights, cfg=cfg,
                         start=start, end=end, meta=meta, benchmark=benchmark,
+                        benchmark_index_close=bench_index,
                         params={}, strategy=None)
 
 
 def walk_forward(panel: dict[str, pd.DataFrame], symbols: list[str],
                  weights_by_combo: dict[str, pd.DataFrame], windows: list[dict],
                  cfg: CostConfig, benchmark: str = "ew_bh",
-                 objective: str = "sharpe") -> dict:
+                 objective: str = "sharpe", bench_index=None) -> dict:
     """weights_by_combo: 参数组合标签 -> 全区间权重矩阵（只算一次信号）。"""
     rows = []
     oos_daily: list[pd.Series] = []
@@ -82,7 +83,7 @@ def walk_forward(panel: dict[str, pd.DataFrame], symbols: list[str],
             if seg.empty:
                 continue
             r = _run_segment(panel, symbols, seg, w["train_start"], w["train_end"],
-                             cfg, benchmark, {"phase": "train"})
+                             cfg, benchmark, {"phase": "train"}, bench_index)
             val = r.metrics.get(objective)
             if val is None or not pd.notna(val):
                 continue
@@ -97,7 +98,7 @@ def walk_forward(panel: dict[str, pd.DataFrame], symbols: list[str],
         if seg.empty:
             continue
         r = _run_segment(panel, symbols, seg, w["test_start"], w["test_end"],
-                         cfg, benchmark, {"phase": "test"})
+                         cfg, benchmark, {"phase": "test"}, bench_index)
         eq = pd.Series([t["equity"] for t in r.timeline],
                        index=pd.to_datetime([t["date"] for t in r.timeline]))
         if len(eq) > 1:
@@ -155,7 +156,7 @@ def walk_forward(panel: dict[str, pd.DataFrame], symbols: list[str],
 
 
 def split_holdout(panel, symbols, weights, start, end, cfg, benchmark="ew_bh",
-                  split_ratio: float = 0.7) -> dict:
+                  split_ratio: float = 0.7, bench_index=None) -> dict:
     """最简单的样本内外：前 70% 训练、后 30% 测试，同一组参数。"""
     idx = panel["open"].index
     if len(idx) < 100:
@@ -163,9 +164,9 @@ def split_holdout(panel, symbols, weights, start, end, cfg, benchmark="ew_bh",
     cut = idx[int(len(idx) * split_ratio)]
     cut_s = cut.strftime("%Y-%m-%d")
     is_res = _run_segment(panel, symbols, weights.loc[weights.index < cut],
-                          start, cut_s, cfg, benchmark, {"phase": "in"})
+                          start, cut_s, cfg, benchmark, {"phase": "in"}, bench_index)
     oos_res = _run_segment(panel, symbols, weights.loc[weights.index >= cut],
-                           cut_s, end, cfg, benchmark, {"phase": "out"})
+                           cut_s, end, cfg, benchmark, {"phase": "out"}, bench_index)
     return {
         "split_date": cut.strftime("%Y-%m-%d"),
         "in_sample": is_res.metrics,

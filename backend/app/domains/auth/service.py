@@ -161,6 +161,39 @@ def ensure_admin(username: str, password: str) -> dict:
         return {}
 
 
+# ---------------------------------------------------------------- 登录限流
+
+_attempts: dict[str, list[float]] = {}
+MAX_ATTEMPTS = 5
+WINDOW_SECONDS = 60
+
+
+def throttle_key(ip: str, username: str) -> str:
+    return f"{ip}|{(username or '').strip().lower()}"
+
+
+def check_throttle(key: str) -> int:
+    """返回还需等待的秒数；0 表示可以尝试。纯内存、进程级，够本机用。"""
+    import time
+
+    now = time.time()
+    hits = [t for t in _attempts.get(key, []) if now - t < WINDOW_SECONDS]
+    _attempts[key] = hits
+    if len(hits) >= MAX_ATTEMPTS:
+        return int(WINDOW_SECONDS - (now - hits[0])) + 1
+    return 0
+
+
+def record_failure(key: str) -> None:
+    import time
+
+    _attempts.setdefault(key, []).append(time.time())
+
+
+def clear_attempts(key: str) -> None:
+    _attempts.pop(key, None)
+
+
 # ---------------------------------------------------------------- 会话
 
 def login(username: str, password: str) -> dict:

@@ -36,7 +36,7 @@ export default function BacktestCenter() {
     form.setFieldsValue({
       universe: 'demo',
       range: [dayjs('2019-01-01'), dayjs()],
-      benchmark: 'ew_bh',
+      benchmark: 'index:000300',
       initial_cash: 1000000,
       commission_rate: 0.00025,
       slippage_bps: 5,
@@ -118,12 +118,14 @@ export default function BacktestCenter() {
               <Form.Item
                 name="benchmark"
                 label="基准口径"
-                tooltip="等权买入持有：期初等权买入整池不动；日度再平衡会高估基准波动"
+                tooltip="想判断「有没有跑赢大盘」就选沪深300 指数；ew_bh 只是你选的这篮子股票的等权组合，不是指数"
               >
                 <Select
                   options={[
-                    { value: 'ew_bh', label: '等权买入持有（推荐）' },
-                    { value: 'ew_daily', label: '等权日度再平衡' },
+                    { value: 'index:000300', label: '沪深300 指数（真实基准）' },
+                    { value: 'index:000905', label: '中证500 指数' },
+                    { value: 'ew_bh', label: '池内等权买入持有（自建，非指数）' },
+                    { value: 'ew_daily', label: '池内等权日度再平衡' },
                     { value: 'none', label: '不计算基准' },
                   ]}
                 />

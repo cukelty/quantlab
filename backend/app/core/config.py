@@ -20,7 +20,7 @@ class Settings(BaseSettings):
     # ---- 基础 ----
     app_name: str = "QuantLab"
     app_version: str = "0.1.0"
-    debug: bool = True
+    debug: bool = False   # 默认关：DEBUG 会把 urllib3 每个请求都打出来，日志一天几十兆
     cors_origins: list[str] = ["http://localhost:5173", "http://127.0.0.1:5173"]
 
     # ---- 路径 ----

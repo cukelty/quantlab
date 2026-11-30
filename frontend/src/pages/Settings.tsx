@@ -60,10 +60,19 @@ export default function Settings() {
         <Space style={{ marginTop: 12 }}>
           <Button icon={<SyncOutlined />} loading={busy} onClick={async () => {
             setBusy(true)
-            try { const r = await api.runJob(); message.success(`补跑完成：${r.status}`); loadJobs() }
-            catch (e: any) { message.error(e.message) } finally { setBusy(false) }
+            try {
+              await api.startJob()
+              message.success('已开始，跑完这里会自动刷新')
+              // 全市场拉数是分钟级的，后台跑、这边每 5 秒看一眼，最多 2 分钟
+              let tries = 0
+              const timer = setInterval(async () => {
+                tries += 1
+                await loadJobs()
+                if (tries >= 24) { clearInterval(timer); setBusy(false) }
+              }, 5000)
+            } catch (e: any) { message.error(e.message); setBusy(false) }
           }}>立即补跑一次</Button>
-          <span style={{ color: '#5d6c8a', fontSize: 12 }}>同一天已成功过的会自动跳过；补跑永远强制重跑。</span>
+          <span style={{ color: '#5d6c8a', fontSize: 12 }}>后台执行、不卡页面；同一天已成功过的会自动跳过。</span>
         </Space>
       </Card>
 

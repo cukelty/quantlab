@@ -4,6 +4,7 @@ from __future__ import annotations
 import hashlib
 import itertools
 import json
+import logging
 from datetime import date, datetime
 
 import pandas as pd
@@ -15,10 +16,14 @@ from app.domains.backtest.rules import CostConfig
 from app.domains.market import service as market_service
 from app.domains.market import storage
 from app.domains.strategy import loader
+
 from app.domains.auth import service as auth
 from app.domains.strategy import service as strategy_service
+
 from app.infra.db import get_db
 from app.infra.tasks import TaskContext, runner
+
+logger = logging.getLogger("quantlab.backtest")
 
 
 def _now() -> str:
@@ -42,6 +47,29 @@ def compute_run_id(sid: str, version: str, params: dict, universe: str,
     return hashlib.sha1(payload.encode()).hexdigest()[:16]
 
 
+def resolve_benchmark(benchmark: str, start: str, end: str):
+    """基准口径校验 + 指数序列加载。
+
+    指数基准必须真的有一份日线，否则宁可报错也不要偷偷退回 ew_bh ——
+    那会让"跑赢沪深300"这句话变成假话。
+    """
+    from app.domains.backtest.engine import is_index_benchmark
+    from app.domains.market import index_sync
+
+    if is_index_benchmark(benchmark):                     # 先判指数，再判内置口径
+        code = benchmark.split(":", 1)[1]
+        series = index_sync.index_close(code, start, end)
+        if series.empty:
+            raise ValueError(
+                f"基准指数 {code} 还没有本地日线。先同步："
+                f"`python -m app.cli index {code}` 或 POST /api/market/index/sync?code={code}"
+            )
+        return series
+    if benchmark in BENCHMARK_MODES:
+        return None
+    raise ValueError(f"未知基准口径: {benchmark}")
+
+
 def _pick_engine(requested: str | None, n_symbols: int) -> str:
     """auto：标的多到逐日循环扛不住时自动切向量化（精度略降，速度大幅提升）。"""
     if requested in ("loop", "vector"):
@@ -49,14 +77,34 @@ def _pick_engine(requested: str | None, n_symbols: int) -> str:
     return "vector" if n_symbols >= settings.vector_engine_threshold else "loop"
 
 
-def _load_data(symbols: list[str], start: str, end: str) -> tuple[dict[str, pd.DataFrame], list[str]]:
+def _load_data(symbols: list[str], start: str, end: str,
+               universe: str = "") -> tuple[dict[str, pd.DataFrame], list[str]]:
+    """加载行情的唯一入口。
+
+    报错必须能指导下一步操作：用户看到"本地无行情数据"根本不知道是缺 500 只、
+    缺哪几只、要跑多久。这里把池子名、缺多少、缺了谁、怎么补一次说清。
+    """
+    total = len(symbols)
     panel = storage.load_panel(symbols, start, end)
-    if not panel:
-        raise ValueError("本地无行情数据，请先在【数据中心】执行一次数据更新")
-    valid = panel["close"].notna().any()
-    keep = [s for s in symbols if bool(valid.get(s, False))]
-    if not keep:
-        raise ValueError("所选标的在该区间内没有任何数据")
+    with_bars = set()
+    if panel:
+        valid = panel["close"].notna().any()
+        with_bars = {s for s in symbols if bool(valid.get(s, False))}
+
+    if not with_bars:
+        raise ValueError(
+            f"池「{universe or 'custom'}」共 {total} 只成分，本地 0 只有 {start}~{end} 的行情。"
+            f"先在【数据中心 → 更新行情数据】选这个池拉一次，"
+            f"或 `python -m app.cli fetch --universe {universe or 'demo'} --provider akshare "
+            f"--start {start} --end {end}`（约 {max(1, total // 28)} 分钟）。"
+        )
+
+    missing = [s for s in symbols if s not in with_bars]
+    keep = [s for s in symbols if s in with_bars]
+    if missing and len(missing) / total > 0.2:
+        logger.warning("池「%s」缺 %d/%d 只行情（%s…），本次只用有数据的 %d 只；"
+                       "缺得多会让结论偏向「活到今天的股票」",
+                       universe or "custom", len(missing), total, ",".join(missing[:5]), len(keep))
     return {k: v[keep] for k, v in panel.items()}, keep
 
 
@@ -83,8 +131,7 @@ def run_backtest_task(ctx: TaskContext, payload: dict) -> dict:
     start = payload.get("start") or "2018-01-01"
     end = payload.get("end") or date.today().isoformat()
     benchmark = payload.get("benchmark") or "ew_bh"
-    if benchmark not in BENCHMARK_MODES:
-        raise ValueError(f"未知基准口径: {benchmark}")
+    bench_index = resolve_benchmark(benchmark, start, end)
     cost = CostConfig(**{**CostConfig.from_settings().to_dict(), **(payload.get("cost") or {})})
 
     ctx.report(5, "校验参数 ...")
@@ -111,7 +158,7 @@ def run_backtest_task(ctx: TaskContext, payload: dict) -> dict:
     ctx.report(15, "加载行情 ...")
     sym_infos = market_service.resolve_universe(universe)
     symbols = [s.symbol for s in sym_infos]
-    panel, symbols = _load_data(symbols, start, end)
+    panel, symbols = _load_data(symbols, start, end, universe)
     if len(panel["open"].index) < 60:
         raise ValueError("可用交易区间不足 60 个交易日")
 
@@ -132,11 +179,13 @@ def run_backtest_task(ctx: TaskContext, payload: dict) -> dict:
     ctx.report(55, f"撮合 {len(symbols)} 只标的，{len(panel['open'].index)} 个交易日（{engine} 引擎）...")
     if engine == "vector":
         from app.domains.backtest.engine_vec import run_backtest_fast
-        result = run_backtest_fast(panel, symbols, weights, cost, start, end, benchmark)
+        result = run_backtest_fast(panel, symbols, weights, cost, start, end, benchmark,
+                                   benchmark_index_close=bench_index)
     else:
         result = run_backtest(panel, symbols, params=params, cfg=cost, start=start, end=end,
                               meta={"strategy": sid, "run_id": run_id, "version": version},
-                              weights=weights, benchmark=benchmark)
+                              weights=weights, benchmark=benchmark,
+                              benchmark_index_close=bench_index)
 
     ctx.report(85, "生成报告 ...")
     rel = f"{run_id}/result.json"
@@ -155,6 +204,7 @@ def run_backtest_task(ctx: TaskContext, payload: dict) -> dict:
         "start": start, "end": end,
         "cost": cost.to_dict(),
         "benchmark": benchmark,
+        "benchmark_is_index": benchmark.startswith("index:"),
         "data_snapshot": data_snapshot_id(),
         "metrics": result.metrics,
         "timeline": result.timeline,
@@ -393,6 +443,7 @@ def run_walkforward_task(ctx: TaskContext, payload: dict) -> dict:
     start = payload["start"]
     end = payload["end"]
     benchmark = payload.get("benchmark") or "ew_bh"
+    bench_index = resolve_benchmark(benchmark, start, end)
     cost = CostConfig(**{**CostConfig.from_settings().to_dict(), **(payload.get("cost") or {})})
 
     meta = strategy_service.get_strategy(sid)
@@ -401,7 +452,7 @@ def run_walkforward_task(ctx: TaskContext, payload: dict) -> dict:
 
     symbols = [s.symbol for s in market_service.resolve_universe(universe)]
     ctx.report(8, "加载行情 ...")
-    panel, symbols = _load_data(symbols, start, end)
+    panel, symbols = _load_data(symbols, start, end, universe)
 
     grid = payload.get("param_grid") or {}
     weights, keys = _build_weights_matrix(panel, sid, base, grid, ctx)
@@ -411,7 +462,8 @@ def run_walkforward_task(ctx: TaskContext, payload: dict) -> dict:
     if mode == "holdout":
         first = next(iter(weights.values()))
         out = wf.split_holdout(panel, symbols, first, start, end, cost, benchmark,
-                               float(payload.get("split_ratio") or 0.7))
+                               float(payload.get("split_ratio") or 0.7),
+                               bench_index=bench_index)
         out["mode"] = "holdout"
         return out
 
@@ -420,7 +472,8 @@ def run_walkforward_task(ctx: TaskContext, payload: dict) -> dict:
                                int(payload.get("train_months") or 24),
                                int(payload.get("test_months") or 6))
     out = wf.walk_forward(panel, symbols, weights, windows, cost, benchmark,
-                          payload.get("objective") or "sharpe")
+                          payload.get("objective") or "sharpe",
+                          bench_index=bench_index)
     out["mode"] = "walkforward"
     out["grid_keys"] = keys
     out["base_params"] = base

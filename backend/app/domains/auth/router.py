@@ -31,11 +31,22 @@ def status():
 
 
 @router.post("/login", summary="登录，返回会话 token")
-def login(body: LoginRequest):
+def login(body: LoginRequest, request: Request):
+    """同一 IP + 用户名每分钟最多 5 次，超了等一会儿。
+
+    pbkdf2 20 万轮本身有成本，但脚本无限重试照样能慢慢猜；
+    本机/局域网场景不需要验证码，一个便宜的节流就够。
+    """
+    key = auth.throttle_key(request.client.host if request.client else "?", body.username)
+    wait = auth.check_throttle(key)
+    if wait:
+        raise HTTPException(429, f"尝试次数过多，请 {wait} 秒后再试")
     try:
         r = auth.login(body.username, body.password)
     except ValueError as e:
+        auth.record_failure(key)
         raise HTTPException(401, str(e)) from e
+    auth.clear_attempts(key)
     return r
 
 

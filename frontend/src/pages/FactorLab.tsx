@@ -119,6 +119,10 @@ export default function FactorLab() {
       <div className="page-desc">
         先判断信号本身有没有预测力，再谈做成策略。IC = 每日横截面秩相关；分层 = 按因子分组后各组净值。
       </div>
+      <div style={{ color: '#7f90b0', fontSize: 12, marginTop: 6 }}>
+        当前因子全部来自行情（动量/波动/量价），<b>PIT 财务因子尚未接入</b>——表结构已就位但没有数据源，
+        所以这里不会出现 ROE、估值这类基本面因子。
+      </div>
 
       <Row gutter={[16, 16]} style={{ marginTop: 14 }}>
         <Col xs={24} lg={7}>

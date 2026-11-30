@@ -16,7 +16,7 @@ import numpy as np
 import pandas as pd
 
 from app.domains.backtest.engine import (
-    BENCHMARK_MODES, BacktestResult, _benchmark_curve, _normalize_weights,
+    BENCHMARK_MODES, BacktestResult, _benchmark_curve, _normalize_weights, is_index_benchmark,
 )
 from app.domains.backtest.metrics import compute_metrics
 from app.domains.backtest.rules import CostConfig
@@ -39,9 +39,10 @@ def _schedule(weights: pd.DataFrame, calendar: pd.DatetimeIndex) -> pd.DataFrame
 def run_backtest_fast(panel: dict[str, pd.DataFrame], symbols: list[str],
                       weights: pd.DataFrame, cfg: CostConfig | None = None,
                       start: str = "", end: str = "",
-                      benchmark: str = "ew_bh") -> BacktestResult:
+                      benchmark: str = "ew_bh",
+                      benchmark_index_close=None) -> BacktestResult:
     cfg = cfg or CostConfig.from_settings()
-    if benchmark not in BENCHMARK_MODES:
+    if benchmark not in BENCHMARK_MODES and not is_index_benchmark(benchmark):
         raise ValueError(f"未知基准口径: {benchmark}")
 
     open_px = panel["open"].reindex(columns=symbols)
@@ -82,13 +83,16 @@ def run_backtest_fast(panel: dict[str, pd.DataFrame], symbols: list[str],
 
     equity = (1 + net_ret).cumprod() * cfg.initial_cash
 
-    bench = _benchmark_curve(close_adj, calendar, cfg.initial_cash, benchmark)
+    bench = _benchmark_curve(close_adj, calendar, cfg.initial_cash, benchmark,
+                             index_close=benchmark_index_close)
     turnover_value = float(turnover.sum() * cfg.initial_cash)
     fees = float((cost * equity).sum())
 
     metrics = compute_metrics(equity, bench, turnover_value,
                               int(rebal.sum()), fees, cfg)
     metrics["benchmark_mode"] = benchmark
+    metrics["fill_quality"] = {"engine": "vector",
+                               "note": "向量化引擎按权重直接换仓，不逐单撮合，无成交阻断统计"}
     metrics["engine"] = "vector"
 
     peak = equity.cummax()

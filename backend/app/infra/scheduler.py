@@ -13,6 +13,7 @@ from __future__ import annotations
 
 import asyncio
 import logging
+import threading
 from datetime import date, datetime, timedelta
 
 from app.core.config import settings
@@ -58,8 +59,29 @@ def last_run() -> dict | None:
     return d
 
 
+_RUNNING = threading.Lock()
+
+
 def run_daily(universe: str | None = None, force: bool = False) -> dict:
-    """日终任务。幂等：同一天重复跑只会覆盖当天记录，行情是 upsert。"""
+    """日终任务。幂等：同一天重复跑只会覆盖当天记录，行情是 upsert。
+
+    加了进程内互斥：手动补跑和启动补跑撞一起时，第二个直接返回 skipped，
+    而不是两条线程同时往 300 只票的 parquet 里写。
+    """
+    if not _RUNNING.acquire(blocking=False):
+        return {"skipped": True, "reason": "日终任务正在运行中"}
+    try:
+        return _run_daily_locked(universe=universe, force=force)
+    finally:
+        _RUNNING.release()
+
+
+def is_running() -> bool:
+    """给接口用：判断日终任务是否正在跑，避免界面上重复点。"""
+    return _RUNNING.locked()
+
+
+def _run_daily_locked(universe: str | None = None, force: bool = False) -> dict:
     universe = universe or settings.daily_universe
     today = date.today()
 
@@ -103,6 +125,21 @@ def run_daily(universe: str | None = None, force: bool = False) -> dict:
     except Exception as exc:  # noqa: BLE001
         errors.append(f"成分快照: {exc}")
 
+    # ---- 2.5 指数日线（基准要用，顺手一起更新）----
+    try:
+        from app.domains.market import index_sync
+
+        idx_done = {}
+        for code in INDEXES:
+            try:
+                r = index_sync.sync_index(code)
+                idx_done[code] = {"rows": r["rows"], "end": r["end"]}
+            except Exception as exc:  # noqa: BLE001
+                errors.append(f"指数 {code}: {str(exc)[:120]}")
+        out["indexes"] = idx_done
+    except Exception as exc:  # noqa: BLE001
+        errors.append(f"指数日线: {exc}")
+
     # ---- 3. 纸面账户走一步 ----
     try:
         from app.domains.paper import service as paper
@@ -138,9 +175,33 @@ def minutes_until(hhmm: str, now: datetime | None = None) -> float:
     return (target - now).total_seconds() / 60.0
 
 
+def needs_catch_up(now: datetime | None = None) -> bool:
+    """今天该跑、还没跑、并且已经过点了？—— 服务刚起来时用它判断要不要立刻补。
+
+    为什么必须有：这台机器是笔记本，17:30 关机/睡眠太常见。没有补跑，
+    一天的成分快照和纸面账户就永久缺一天，而且没人会发现。
+    """
+    now = now or datetime.now()
+    if now.weekday() >= 5:
+        return False
+    h, m = (int(x) for x in settings.daily_job_time.split(":"))
+    if now < now.replace(hour=h, minute=m, second=0, microsecond=0):
+        return False
+    last = last_run()
+    return not (last and last.get("run_date") == now.date().isoformat()
+                and last.get("status") == "success")
+
+
 async def loop() -> None:
-    """常驻协程：睡到点就跑。按分钟粒度轮询，便于外部改配置后当日生效。"""
+    """常驻协程：睡到点就跑；启动时先看要不要补跑。按分钟粒度轮询。"""
     logger.info("定时任务已启动，每日 %s 执行（周末跳过）", settings.daily_job_time)
+    if needs_catch_up():
+        logger.warning("今天 %s 已过点且没有成功记录，立即补跑一次日终任务",
+                       settings.daily_job_time)
+        try:
+            await asyncio.to_thread(run_daily, None, False)
+        except Exception:  # noqa: BLE001
+            logger.exception("启动补跑失败，等下一个时间窗")
     while True:
         try:
             remaining = minutes_until(settings.daily_job_time)

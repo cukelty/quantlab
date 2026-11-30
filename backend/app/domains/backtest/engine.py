@@ -23,7 +23,8 @@ from app.domains.backtest.rules import (
     max_shares_by_volume, round_lot, sell_cost,
 )
 
-BENCHMARK_MODES = ("ew_bh", "ew_daily", "none")
+BENCHMARK_MODES = ("ew_bh", "ew_daily", "none", "index:000300", "index:000905", "index:000016")
+# 基准可以是"index:xxxxxx"任意指数代码（不限于上面列出的常见几只）
 
 
 @dataclass
@@ -58,14 +59,56 @@ def _normalize_weights(raw: pd.DataFrame, symbols: list[str]) -> pd.DataFrame:
     return w
 
 
+def _fill_quality(fills: dict, close_px: pd.DataFrame, mark_close: pd.DataFrame,
+                  days: int) -> dict:
+    """把"这些单子在当时到底成不成交"量化出来。
+
+    stale_cells 是"当日无成交但用前一有效价估值"的格子数（停牌/缺数据），
+    它越大，净值曲线越平滑、回撤越好看——这一点必须让使用者看见。
+    """
+    sell_att = max(1, fills["sell_attempts"])
+    buy_att = max(1, fills["buy_attempts"])
+    stale = int((close_px.isna() & mark_close.notna()).to_numpy().sum())
+    return {
+        "sell_attempts": fills["sell_attempts"], "buy_attempts": fills["buy_attempts"],
+        "sell_blocked_pct": round(100 * (fills["sell_blocked_suspended"]
+                                         + fills["sell_blocked_limit_down"]) / sell_att, 2),
+        "buy_blocked_pct": round(100 * (fills["buy_blocked_suspended"]
+                                        + fills["buy_blocked_limit_up"]) / buy_att, 2),
+        "sell_suspended": fills["sell_blocked_suspended"],
+        "sell_limit_down": fills["sell_blocked_limit_down"],
+        "buy_suspended": fills["buy_blocked_suspended"],
+        "buy_limit_up": fills["buy_blocked_limit_up"],
+        "skipped_small_adjust": fills["skipped_small_adjust"],
+        "capped_by_volume": fills["sell_capped_by_volume"] + fills["buy_capped_by_volume"],
+        "capped_by_cash": fills["buy_capped_by_cash"],
+        "stale_valuation_cells": stale,
+        "stale_valuation_pct": round(100 * stale / max(1, days * max(1, close_px.shape[1])), 2),
+    }
+
+
+def is_index_benchmark(mode: str) -> bool:
+    return mode.startswith("index:")
+
+
 def _benchmark_curve(close_adj: pd.DataFrame, index: pd.DatetimeIndex,
-                     initial_cash: float, mode: str = "ew_bh") -> pd.Series:
+                     initial_cash: float, mode: str = "ew_bh",
+                     index_close: pd.Series | None = None) -> pd.Series:
     """基准净值。
 
-    ew_bh    : 期初等权、此后不再平衡（真正的"等权买入持有"）
-    ew_daily : 每日再平衡的等权组合（旧口径，保留用于对照）
-    none     : 现金不动
+    ew_bh     : 期初等权、此后不再平衡（真正的"等权买入持有"）
+    ew_daily  : 每日再平衡的等权组合（旧口径，保留用于对照）
+    none      : 现金不动
+    index:xxx : 真实指数（把指数收盘归一到初始资金）。这才是"跑没跑赢大盘"的口径
     """
+    if is_index_benchmark(mode):
+        if index_close is None or len(index_close) == 0:
+            raise ValueError(f"指数基准 {mode[6:]} 的日线未同步")
+        base = index_close.reindex(index).ffill().bfill()
+        if base.isna().all() or float(base.iloc[0]) == 0:
+            raise ValueError(f"指数基准 {mode[6:]} 在回测区间内没有有效价格")
+        return base / float(base.iloc[0]) * float(initial_cash)
+
     if mode == "none" or close_adj.empty:
         return pd.Series(float(initial_cash), index=index)
 
@@ -94,6 +137,7 @@ def run_backtest(
     meta: dict | None = None,
     weights: pd.DataFrame | None = None,
     benchmark: str = "ew_bh",
+    benchmark_index_close: pd.Series | None = None,
 ) -> BacktestResult:
     """执行一次组合回测。
 
@@ -155,6 +199,13 @@ def run_backtest(
     fees_total = 0.0
     last_target: pd.Series | None = None
     forced_exits = 0
+    # 成交质量：回测最容易被质疑的是"这些单子在当时根本成交不了"。
+    # 逐单记下被什么挡住，比在报告里写一句"已考虑涨跌停"有说服力得多。
+    fills = {"sell_attempts": 0, "buy_attempts": 0,
+             "sell_blocked_suspended": 0, "sell_blocked_limit_down": 0,
+             "skipped_small_adjust": 0, "sell_capped_by_volume": 0,
+             "buy_blocked_suspended": 0, "buy_blocked_limit_up": 0,
+             "buy_capped_by_volume": 0, "buy_capped_by_cash": 0}
 
     for d in calendar:
         o = open_px.loc[d]
@@ -178,15 +229,19 @@ def run_backtest(
 
             # ---------- 先卖 ----------
             for s in list(positions.keys()):
+                fills["sell_attempts"] += 1
                 px = o.get(s)
                 if px is None or not math.isfinite(float(px)) or float(px) <= 0:
+                    fills["sell_blocked_suspended"] += 1   # 当日无开盘价 = 停牌/缺数据
                     continue
                 px = float(px)
                 vol = v.get(s, 0)
                 if vol is None or not math.isfinite(float(vol)) or float(vol) <= 0:
+                    fills["sell_blocked_suspended"] += 1
                     continue                      # 停牌
                 pclose = pc.get(s)
                 if pclose is not None and pd.notna(pclose) and is_limit_down(px, float(pclose), s):
+                    fills["sell_blocked_limit_down"] += 1
                     continue                      # 跌停卖不出
                 w = float(target_w.get(s, 0.0))
                 cur_val = positions[s] * px
@@ -198,9 +253,14 @@ def run_backtest(
                 else:
                     tgt_val = equity_open * w
                     if cur_val - tgt_val < cfg.min_trade_value:
+                        # 差额太小、调仓不经济 —— 这是引擎主动跳过，不是被市场挡住
+                        fills["skipped_small_adjust"] += 1
                         continue
                     shares = round_lot((cur_val - tgt_val) / px, cfg.lot_size)
-                shares = min(shares, positions[s], max_shares_by_volume(float(vol), cfg))
+                cap = max_shares_by_volume(float(vol), cfg)
+                if shares > cap:
+                    fills["sell_capped_by_volume"] += 1
+                shares = min(shares, positions[s], cap)
                 if shares <= 0:
                     continue
                 ep = exec_price(px, "sell", cfg)
@@ -223,15 +283,19 @@ def run_backtest(
                 w = float(target_w.get(s, 0.0))
                 if w <= 0:
                     continue
+                fills["buy_attempts"] += 1
                 px = o.get(s)
                 if px is None or not math.isfinite(float(px)) or float(px) <= 0:
+                    fills["buy_blocked_suspended"] += 1     # 当日无开盘价 = 停牌/缺数据
                     continue
                 px = float(px)
                 vol = v.get(s, 0)
                 if vol is None or not math.isfinite(float(vol)) or float(vol) <= 0:
+                    fills["buy_blocked_suspended"] += 1
                     continue
                 pclose = pc.get(s)
                 if pclose is not None and pd.notna(pclose) and is_limit_up(px, float(pclose), s):
+                    fills["buy_blocked_limit_up"] += 1
                     continue                      # 涨停买不进
                 gap = equity_open * w - positions.get(s, 0) * px
                 if gap >= cfg.min_trade_value:
@@ -242,7 +306,10 @@ def run_backtest(
                 px = float(o[s])
                 vol = float(v.get(s, 0) or 0)
                 cap_by_vol = max_shares_by_volume(vol, cfg)
-                want = min(round_lot(gap / px, cfg.lot_size), cap_by_vol)
+                raw_want = round_lot(gap / px, cfg.lot_size)
+                if raw_want > cap_by_vol:
+                    fills["buy_capped_by_volume"] += 1
+                want = min(raw_want, cap_by_vol)
                 if want <= 0:
                     continue
                 ep = exec_price(px, "buy", cfg)
@@ -254,7 +321,10 @@ def run_backtest(
                         break
                     shares -= cfg.lot_size
                 if shares < cfg.lot_size:
+                    fills["buy_capped_by_cash"] += 1
                     continue
+                if shares < want:
+                    fills["buy_capped_by_cash"] += 1
                 gross = shares * ep
                 fee = buy_cost(gross, cfg) + impact_cost(gross, amt.get(s, 0), cfg)
                 cash -= gross + fee
@@ -279,8 +349,10 @@ def run_backtest(
 
     # ---------- 绩效 ----------
     eq = pd.Series([t["equity"] for t in timeline], index=pd.to_datetime([t["date"] for t in timeline]))
-    bench = _benchmark_curve(close_adj, eq.index, cfg.initial_cash, benchmark)
+    bench = _benchmark_curve(close_adj, eq.index, cfg.initial_cash, benchmark,
+                             index_close=benchmark_index_close)
     metrics = compute_metrics(eq, bench, turnover_value, len(trades), fees_total, cfg)
+    metrics["fill_quality"] = _fill_quality(fills, close_px, mark_close, len(calendar))
     metrics["benchmark_mode"] = benchmark
     metrics.setdefault("engine", "loop")
 

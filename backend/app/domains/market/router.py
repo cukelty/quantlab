@@ -17,6 +17,29 @@ class UpdateRequest(BaseModel):
     sample_size: int = Field(30, ge=1, le=300, description="标的池取样数量")
 
 
+@router.post("/index/sync", summary="同步指数日线（回测基准用）")
+def sync_index(code: str = "000300"):
+    from app.domains.market import index_sync
+
+    try:
+        return index_sync.sync_index(code)
+    except Exception as exc:  # noqa: BLE001
+        raise HTTPException(502, f"指数 {code} 拉取失败：{exc}") from exc
+
+
+@router.get("/index/list", summary="已同步的指数")
+def list_index():
+    from app.domains.market import index_sync
+
+    out = []
+    for code, name in index_sync.KNOWN.items():
+        s = index_sync.index_close(code, "1990-01-01", "2100-01-01")
+        out.append({"code": code, "name": name, "rows": int(len(s)),
+                    "start": s.index.min().strftime("%Y-%m-%d") if len(s) else None,
+                    "end": s.index.max().strftime("%Y-%m-%d") if len(s) else None})
+    return out
+
+
 @router.get("/providers", summary="数据源可用性")
 def list_providers():
     return service.providers()

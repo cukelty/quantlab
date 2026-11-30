@@ -138,7 +138,7 @@ export default function Validation() {
               layout="vertical"
               initialValues={{
                 range: [dayjs('2019-01-01'), dayjs()],
-                benchmark: 'ew_bh',
+                benchmark: 'index:000300',
                 mode: 'walkforward',
                 n_splits: 4,
                 train_months: 24,
@@ -207,8 +207,9 @@ export default function Validation() {
 
               <Form.Item name="benchmark" label="基准口径">
                 <Select options={[
-                  { value: 'ew_bh', label: '等权买入持有' },
-                  { value: 'ew_daily', label: '等权日度再平衡' },
+                  { value: 'index:000300', label: '沪深300 指数' },
+                  { value: 'index:000905', label: '中证500 指数' },
+                  { value: 'ew_bh', label: '池内等权买入持有' },
                   { value: 'none', label: '不计算' },
                 ]} />
               </Form.Item>

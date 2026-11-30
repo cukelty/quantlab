@@ -35,12 +35,16 @@ export default function RunDetail() {
   const res = run?.result
   const metrics = run?.metrics || {}
   const timeline = res?.timeline || []
+  // 图例必须说实话：跑的是真指数就写指数名，自建等权就别让人误以为是沪深300
+  const benchLabel = res?.benchmark_is_index
+    ? `${String(res?.benchmark || '').replace('index:', '')} 指数`
+    : (res?.benchmark === 'ew_daily' ? '池内等权（每日再平衡）' : '池内等权（自建，非指数）')
 
   const option = useMemo(() => ({
     backgroundColor: 'transparent',
     animation: false,
     tooltip: { trigger: 'axis' },
-    legend: { data: ['策略净值', '等权基准'], textStyle: { color: '#93a3c2' }, top: 0 },
+    legend: { data: ['策略净值', benchLabel], textStyle: { color: '#93a3c2' }, top: 0 },
     grid: [
       { left: 60, right: 20, top: 36, height: '44%' },
       { left: 60, right: 20, top: '68%', height: '18%' },
@@ -65,7 +69,7 @@ export default function RunDetail() {
         lineStyle: { width: 2, color: '#3b82f6' }, areaStyle: { opacity: 0.12, color: '#3b82f6' },
       },
       {
-        name: '等权基准', type: 'line', showSymbol: false, data: timeline.map((t: any) => t.benchmark),
+        name: benchLabel, type: 'line', showSymbol: false, data: timeline.map((t: any) => t.benchmark),
         lineStyle: { width: 1.2, color: '#94a3b8', type: 'dashed' },
       },
       {
@@ -75,7 +79,7 @@ export default function RunDetail() {
         areaStyle: { color: 'rgba(239,68,68,0.25)' },
       },
     ],
-  }), [timeline])
+  }), [timeline, benchLabel])
 
   const yearlyOption = useMemo(() => ({
     backgroundColor: 'transparent',
@@ -171,10 +175,52 @@ export default function RunDetail() {
       <Card className="panel" title="净值与回撤" style={{ marginTop: 16 }}>
         <Chart option={option} height={420} />
         <div style={{ color: '#64748b', fontSize: 12 }}>
-          划重点：<b>扣费后、含滑点、按次日开盘成交</b>。基准为同标的池等权买入持有。
+          划重点：<b>扣费后、含滑点、按次日开盘成交</b>。基准：
+          {res?.benchmark_is_index
+            ? <Tag color="blue" style={{ marginLeft: 6 }}>{String(res?.benchmark || '').replace('index:', '')} 指数</Tag>
+            : <Tag style={{ marginLeft: 6 }}>池内等权（自建，非指数）</Tag>}
         </div>
       </Card>
 
+
+      {metrics.fill_quality && !metrics.fill_quality.note ? (() => {
+        const fq = metrics.fill_quality
+        const cells: [string, string][] = [
+          ['卖出被阻断', `${fmtNum(fq.sell_blocked_pct)}%`],
+          ['买入被阻断', `${fmtNum(fq.buy_blocked_pct)}%`],
+          ['卖：停牌', String(fq.sell_suspended ?? 0)],
+          ['买：停牌', String(fq.buy_suspended ?? 0)],
+          ['卖：跌停', String(fq.sell_limit_down ?? 0)],
+          ['买：涨停', String(fq.buy_limit_up ?? 0)],
+          ['成交量受限', String(fq.capped_by_volume ?? 0)],
+          ['现金不足', String(fq.capped_by_cash ?? 0)],
+          ['小额调仓跳过', String(fq.skipped_small_adjust ?? 0)],
+          ['停牌日估值', `${fmtNum(fq.stale_valuation_pct)}%`],
+        ]
+        return (
+          <Card
+            className="panel"
+            title="成交质量（这些单子当时真能成交吗）"
+            style={{ marginTop: 16 }}
+            extra={<span style={{ color: '#64748b', fontSize: 12 }}>
+              尝试卖出 {fq.sell_attempts ?? 0} 次 / 买入 {fq.buy_attempts ?? 0} 次，下面是没能成交的原因
+            </span>}
+          >
+            <div className="metric-grid">
+              {cells.map(([k, v]) => (
+                <div className="metric-cell" key={k}>
+                  <div className="k">{k}</div>
+                  <div className="v">{v}</div>
+                </div>
+              ))}
+            </div>
+            <div style={{ color: '#64748b', fontSize: 12, marginTop: 8 }}>
+              「被阻断」只统计停牌与涨跌停这类<b>市场不给成交</b>的情况；小额调仓跳过是引擎主动省钱，不算成本。
+              停牌日估值指当天没有收盘价、用最近价估算的市值占比 —— 它越高，净值就越「虚」。
+            </div>
+          </Card>
+        )
+      })() : null}
 
       <Card
         className="panel"

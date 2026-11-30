@@ -84,6 +84,22 @@ def cmd_universe(args) -> int:
     return 0
 
 
+def cmd_index(args) -> int:
+    from app.domains.market import index_sync
+
+    # 允许写成 `index sync 000300`，别让一个多余的动词换来一堆报错
+    raw = [c for c in (args.codes or []) if c != "sync"]
+    codes = raw or list(index_sync.KNOWN)
+    out = []
+    for code in codes:
+        try:
+            out.append(index_sync.sync_index(code))
+        except Exception as exc:  # noqa: BLE001
+            out.append({"code": code, "error": str(exc)[:200]})
+    print(json.dumps(out, ensure_ascii=False, indent=2))
+    return 0
+
+
 def sector_help() -> dict:
     return {"usage": ["universe snapshot 000300", "universe snapshot 000905 --name zz500",
                       "universe stats"]}
@@ -120,6 +136,11 @@ def main(argv: list[str] | None = None) -> int:
     uni.add_argument("index", nargs="?", default="000300")
     uni.add_argument("--name", default=None)
     uni.set_defaults(func=cmd_universe)
+
+    idx = sub.add_parser("index", help="同步指数日线（给基准用）")
+    idx.add_argument("codes", nargs="*", default=None,
+                     help="指数代码，如 000300 000905；不给则同步常用几只")
+    idx.set_defaults(func=cmd_index)
 
     args = p.parse_args(argv)
     _bootstrap()

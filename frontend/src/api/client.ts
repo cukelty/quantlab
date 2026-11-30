@@ -111,8 +111,11 @@ export const api = {
   symbolsStats: () => get('/api/market/symbols/stats'),
   syncSymbols: () => post('/api/market/symbols/sync'),
   snapshotUniverse: (indexCode = '000300') => post(`/api/market/universe/snapshot?index_code=${indexCode}`),
+  indexList: () => get('/api/market/index/list'),
+  syncIndex: (code = '000300') => post(`/api/market/index/sync?code=${code}`),
   jobs: () => get('/api/system/jobs'),
   runJob: () => post('/api/system/jobs/run'),
+  startJob: () => post('/api/system/jobs/run?background=true'),
 
   // 纸面交易
   paperAccounts: () => get('/api/paper/accounts'),
