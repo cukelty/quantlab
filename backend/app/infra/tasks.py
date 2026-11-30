@@ -63,6 +63,7 @@ class TaskContext:
 LANES = {
     "market.update": "io",
     "market.fundamentals": "io",
+    "market.audit": "io",
     "backtest.run": "compute",
     "backtest.sweep": "compute",
     "backtest.walkforward": "compute",

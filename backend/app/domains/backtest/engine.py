@@ -19,7 +19,7 @@ import pandas as pd
 from app.domains.backtest.context import Context
 from app.domains.backtest.metrics import compute_metrics
 from app.domains.backtest.rules import (
-    CostConfig, buy_cost, exec_price, impact_cost, is_limit_down, is_limit_up,
+    CostConfig, buy_cost, exec_price, impact_cost, is_limit_down, is_limit_up, limit_pct_of,
     max_shares_by_volume, round_lot, sell_cost,
 )
 
@@ -216,6 +216,23 @@ def run_backtest(
     # 少了这个判断，一次十几天的数据空洞（补数没补齐）就会被误判成退市，
     # 把还能复牌的票按旧价清掉。
     last_valid = {}
+    # ST：名称先验 + 当日价格否决（名称源只有"当前简称"，见 market/names.py 说明）
+    try:
+        from app.domains.market import names as name_history
+        st_frame = name_history.st_mask(calendar, list(symbols))
+    except Exception:  # noqa: BLE001
+        st_frame = pd.DataFrame(False, index=calendar, columns=list(symbols))
+    # 名称只是先验：如果当天整根 K 线的振幅超过 5.2%，那天的限幅一定不是 5%，
+    # 名称说 ST 也不能按 5% 处理（数据源给的是"当前名字"，历史并不准确）。
+    if len(st_frame) and st_frame.to_numpy().any():
+        pc_panel = close_px.shift(1)
+        high_px = panel["high"].reindex(columns=symbols)
+        low_px = panel["low"].reindex(columns=symbols)
+        room_ok = ((high_px / pc_panel - 1).le(0.052)
+                   & (low_px / pc_panel - 1).ge(-0.052))
+        st_frame = st_frame & room_ok.reindex(index=st_frame.index).fillna(False)
+    st_days = int(st_frame.to_numpy().sum()) if len(st_frame) else 0
+    default_pct = {s_: limit_pct_of(s_) for s_ in symbols}
     for s_ in close_px.columns:
         col = close_px[s_].dropna()
         last_valid[s_] = col.index[-1] if len(col) else None
@@ -225,6 +242,7 @@ def run_backtest(
         mo = mark_open.loc[d]
         mc = mark_close.loc[d]
         cc = close_px.loc[d]          # 原始收盘：没有就是没有，不做 ffill
+        st_row = st_frame.loc[d] if len(st_frame) else {}
         v = volume.loc[d]
         amt = amount.loc[d]
         pc = prev_close.loc[d]
@@ -254,7 +272,8 @@ def run_backtest(
                     fills["sell_blocked_suspended"] += 1
                     continue                      # 停牌
                 pclose = pc.get(s)
-                if pclose is not None and pd.notna(pclose) and is_limit_down(px, float(pclose), s):
+                pct = 0.05 if bool(st_row.get(s, False)) else default_pct.get(s, 0.10)
+                if pclose is not None and pd.notna(pclose) and is_limit_down(px, float(pclose), s, pct):
                     fills["sell_blocked_limit_down"] += 1
                     continue                      # 跌停卖不出
                 w = float(target_w.get(s, 0.0))
@@ -308,7 +327,8 @@ def run_backtest(
                     fills["buy_blocked_suspended"] += 1
                     continue
                 pclose = pc.get(s)
-                if pclose is not None and pd.notna(pclose) and is_limit_up(px, float(pclose), s):
+                pct = 0.05 if bool(st_row.get(s, False)) else default_pct.get(s, 0.10)
+                if pclose is not None and pd.notna(pclose) and is_limit_up(px, float(pclose), s, pct):
                     fills["buy_blocked_limit_up"] += 1
                     continue                      # 涨停买不进
                 gap = equity_open * w - positions.get(s, 0) * px
@@ -395,6 +415,8 @@ def run_backtest(
     metrics = compute_metrics(eq, bench, turnover_value, len(trades), fees_total, cfg)
     metrics["fill_quality"] = _fill_quality(fills, close_px, mark_close, len(calendar))
     metrics["benchmark_mode"] = benchmark
+    metrics["rule_notes"] = {"st_price_limit": "主板 ST 按 5% 涨跌停（按名称历史 PIT 判定）",
+                             "st_cell_days": st_days}
     metrics.setdefault("engine", "loop")
 
     timeline_out = []

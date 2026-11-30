@@ -22,6 +22,7 @@ from datetime import datetime
 
 import pandas as pd
 
+from app.domains.market import names
 from app.infra.db import get_db
 
 logger = logging.getLogger(__name__)
@@ -102,6 +103,15 @@ def sync_period(period: str) -> dict:
                DO UPDATE SET value=excluded.value, source=excluded.source, updated_at=excluded.updated_at""",
             records,
         )
+    # 顺手把「股票简称 + 公告日」存成名称历史：ST 判定要用，且必须是 PIT 的
+    if "股票简称" in df.columns:
+        name_records = [
+            (sym, a.strftime("%Y-%m-%d"), str(nm))
+            for sym, a, nm in zip(df["股票代码"], ann, df["股票简称"])
+            if pd.notna(a) and isinstance(nm, str) and nm
+        ]
+        names.upsert_names(name_records)
+
     valid_ann = ann.dropna()
     return {
         "period": period,

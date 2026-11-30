@@ -84,6 +84,22 @@ def _load_data(symbols: list[str], start: str, end: str,
     报错必须能指导下一步操作：用户看到"本地无行情数据"根本不知道是缺 500 只、
     缺哪几只、要跑多久。这里把池子名、缺多少、缺了谁、怎么补一次说清。
     """
+    from app.domains.market import audit
+
+    # 数据质量门禁：体检判 broken 的标的直接拦下（它们的"价格"本身就不可信），
+    # warn 放行但把问题带进结果 —— 让人知道自己读的结论建立在什么数据上。
+    allowed, blocked, warns = audit.gate(symbols)
+    if blocked:
+        logger.warning("数据体检未通过，已排除 %d 只：%s", len(blocked), ",".join(blocked[:8]))
+    if not allowed:
+        raise ValueError(
+            f"池「{universe or 'custom'}」的 {len(symbols)} 只标的全部未通过数据体检（broken）："
+            f"{','.join(blocked[:8])}。先重拉这些标的的行情："
+            f"`python -m app.cli fetch --universe {universe or 'demo'} --provider akshare "
+            f"--start {start} --end {end}`，或到【数据中心 → 数据体检】看具体问题。"
+        )
+    symbols = allowed
+
     total = len(symbols)
     panel = storage.load_panel(symbols, start, end)
     with_bars = set()
@@ -102,6 +118,13 @@ def _load_data(symbols: list[str], start: str, end: str,
     missing = [s for s in symbols if s not in with_bars]
     keep = [s for s in symbols if s in with_bars]
     bias = _universe_bias(missing, start, end)
+    if blocked or warns:
+        bias["quality"] = {
+            "blocked": blocked[:20], "blocked_n": len(blocked),
+            "warn_n": len(warns), "warn_examples": warns[:5],
+            "note": (f"{len(blocked)} 只因数据体检不通过被排除" if blocked else "")
+                    + (f"；{len(warns)} 只带告警放行（缺口/零成交等）" if warns else ""),
+        }
     if missing and len(missing) / total > 0.2:
         logger.warning("池「%s」缺 %d/%d 只行情（%s…），本次只用有数据的 %d 只；"
                        "缺得多会让结论偏向「活到今天的股票」",
@@ -183,6 +206,9 @@ def run_backtest_task(ctx: TaskContext, payload: dict) -> dict:
 
     ctx.report(5, "校验参数 ...")
     meta = strategy_service.get_strategy(sid)
+    # 没传的参数用 schema 默认值补齐 —— 参数扫描一直是这么做的，单次回测漏了，
+    # 结果同一个策略"扫描能跑、直接跑报错"。
+    params = {**strategy_service.defaults_from_schema(meta.get("params_schema") or {}), **params}
     errors = strategy_service.validate_params(meta.get("params_schema") or {}, params).get("errors", [])
     if errors:
         raise ValueError("参数校验失败: " + "; ".join(errors))
@@ -328,12 +354,39 @@ def run_sweep_task(ctx: TaskContext, payload: dict) -> dict:
                          "annual_return": m.get("annual_return"),
                          "sharpe": m.get("sharpe"),
                          "max_drawdown": m.get("max_drawdown"),
-                         "excess_cagr": m.get("excess_cagr")})
+                         "excess_cagr": m.get("excess_cagr"),
+                         "periods": m.get("periods"),
+                         "daily_skew": m.get("daily_skew"),
+                         "daily_kurt_excess": m.get("daily_kurt_excess")})
         except Exception as exc:  # noqa: BLE001
             rows.append({"params": params, "error": str(exc)[:200]})
         ctx.report(5 + 90 * i / len(combos), f"扫描 {i}/{len(combos)}")
 
-    return {"rows": rows, "keys": keys, "base_params": base}
+    # ---- 多重检验惩罚 ----
+    # 扫了 60 组、挑出最好的一组，这个"最好"必须先扣掉试验次数带来的运气。
+    from app.domains.backtest.significance import deflated_sharpe
+
+    ok_rows = [r for r in rows if r.get("sharpe") is not None]
+    n_trials = len(ok_rows)
+    spread = None
+    if n_trials >= 3:
+        vals = [float(r["sharpe"]) for r in ok_rows]
+        mean = sum(vals) / len(vals)
+        spread = (sum((v - mean) ** 2 for v in vals) / (len(vals) - 1)) ** 0.5
+    best = max(ok_rows, key=lambda r: r["sharpe"]) if ok_rows else None
+    sig = None
+    if best:
+        sig = deflated_sharpe(
+            float(best["sharpe"]), n_trials=n_trials,
+            periods=int(ok_rows[0].get("periods") or 0),
+            skew=float(ok_rows[0].get("daily_skew") or 0.0),
+            kurt_excess=float(ok_rows[0].get("daily_kurt_excess") or 0.0),
+            trial_sharpe_std_ann=spread,
+        )
+    return {"rows": rows, "keys": keys, "base_params": base,
+            "significance": sig, "n_trials": n_trials,
+            "best": ({"params": best["params"], "sharpe": best["sharpe"],
+                      "run_id": best.get("run_id")} if best else None)}
 
 
 runner.register("backtest.sweep", run_sweep_task)

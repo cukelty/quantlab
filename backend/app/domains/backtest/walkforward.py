@@ -104,9 +104,21 @@ def walk_forward(panel: dict[str, pd.DataFrame], symbols: list[str],
         if len(eq) > 1:
             oos_daily.append(eq.pct_change().dropna())
 
+        # 全部组合也在样本外估一遍：只有这样才能知道"训练最优"在样本外排第几
+        test_scores: dict[str, float | None] = {}
+        if len(weights_by_combo) <= 12:
+            for label, wts in weights_by_combo.items():
+                seg_o = _slice(wts, w["test_start"], w["test_end"])
+                if seg_o.empty:
+                    continue
+                ro = _run_segment(panel, symbols, seg_o, w["test_start"], w["test_end"],
+                                  cfg, benchmark, {"phase": "test", "label": label}, bench_index)
+                test_scores[label] = ro.metrics.get("sharpe")
+
         rows.append({
             **w,
             "best_label": best["label"],
+            "test_scores": test_scores or None,
             "train_score": round(best["score"], 4),
             "train_return": best["metrics"].get("annual_return"),
             "test_return": r.metrics.get("annual_return"),
@@ -135,6 +147,10 @@ def walk_forward(panel: dict[str, pd.DataFrame], symbols: list[str],
     oos_years = max(len(curve) / 252.0, 1e-9) if curve else 1.0
     oos_ann = (1 + oos_total) ** (1 / oos_years) - 1 if curve else 0.0
 
+    from app.domains.backtest.significance import pbo_from_folds
+
+    pbo = pbo_from_folds(rows)
+
     avg_train = sum(train_scores_l) / len(train_scores_l)
     avg_test = sum(test_sharpes) / len(test_sharpes) if test_sharpes else 0.0
 
@@ -151,6 +167,8 @@ def walk_forward(panel: dict[str, pd.DataFrame], symbols: list[str],
             "retention": round(avg_test / avg_train, 3) if avg_train > 0 else None,
             "positive_windows": sum(1 for r in rows if (r["test_return"] or 0) > 0),
             "objective": objective,
+            # 过拟合概率：训练段选出的参数在样本外排到后 50% 的窗口占比
+            "pbo": pbo,
         },
     }
 

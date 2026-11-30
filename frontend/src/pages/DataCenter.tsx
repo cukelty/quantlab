@@ -12,6 +12,7 @@ import StatCard from '../components/StatCard'
 export default function DataCenter() {
   const [overview, setOverview] = useState<any>({ coverage: {}, datasets: [] })
   const [fund, setFund] = useState<any>({})
+  const [audit, setAudit] = useState<any>({})
   const [stats, setStats] = useState<any>(null)
   const [synced, setSynced] = useState<any>(null)
   const [busy, setBusy] = useState('')
@@ -25,10 +26,11 @@ export default function DataCenter() {
   const [barsLoading, setBarsLoading] = useState(false)
 
   const load = async () => {
-    const [o, p, f] = await Promise.all([api.marketOverview(), api.providers(), api.fundStatus()])
+    const [o, p, f, au] = await Promise.all([api.marketOverview(), api.providers(), api.fundStatus(), api.auditSummary()])
     setOverview(o)
     setProviders(p)
     setFund(f)
+    setAudit(au)
   }
 
   useEffect(() => {
@@ -340,6 +342,44 @@ export default function DataCenter() {
             { title: '字段', dataIndex: 'item', width: 140 },
             { title: '含义', dataIndex: 'label' },
             { title: '条数', dataIndex: 'rows', width: 120, render: (v: number) => v.toLocaleString() },
+          ]}
+        />
+      </Card>
+
+      <Card
+        className="panel"
+        title="数据体检（回测门禁）"
+        style={{ marginTop: 16 }}
+        extra={<span style={{ color: '#64748b', fontSize: 12 }}>
+          判为 broken 的标的会直接挡在回测外，warn 的放行但写进结果
+        </span>}
+      >
+        <Space wrap style={{ marginBottom: 10 }}>
+          <Button loading={busy === 'audit'} onClick={async () => {
+            setBusy('audit')
+            try {
+              const r = await api.auditRun()
+              message.success(`体检已排队：${r.task_id}`)
+              let n = 0
+              const timer = setInterval(async () => {
+                n += 1
+                setAudit(await api.auditSummary())
+                if (n >= 60) { clearInterval(timer); setBusy('') }
+              }, 5000)
+            } catch (e: any) { message.error(e.message); setBusy('') }
+          }}>体检全部标的</Button>
+          {(['ok', 'warn', 'broken'] as const).map((g) => (
+            <Tag key={g} color={g === 'ok' ? 'green' : g === 'warn' ? 'orange' : 'red'}>
+              {g} {(audit.counts?.[g]?.n ?? 0)}
+            </Tag>
+          ))}
+        </Space>
+        <Table
+          size="small" rowKey="symbol" pagination={{ pageSize: 8 }} dataSource={audit.examples || []}
+          locale={{ emptyText: '没有发现问题标的 —— 或还没跑过体检' }}
+          columns={[
+            { title: '标的', dataIndex: 'symbol', width: 100, className: 'ql-mono' },
+            { title: '问题', dataIndex: 'issues', render: (v: string[]) => (v || []).join('；') || '—' },
           ]}
         />
       </Card>

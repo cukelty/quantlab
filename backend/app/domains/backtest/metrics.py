@@ -56,7 +56,14 @@ def compute_metrics(eq: pd.Series, bench: pd.Series, turnover_value: float,
     active = (ret - bench_ret.reindex(ret.index).fillna(0))
     ir = float(active.mean() / active.std() * np.sqrt(TRADING_DAYS)) if active.std() > 0 else 0.0
 
+    # 显著性校正（DSR）要用到收益分布形状与样本长度
+    skew = float(ret.skew()) if len(ret) > 3 else 0.0
+    kurt = float(ret.kurt()) if len(ret) > 3 else 0.0
+
     return {
+        "periods": int(len(ret)),
+        "daily_skew": round(skew if np.isfinite(skew) else 0.0, 3),
+        "daily_kurt_excess": round(kurt if np.isfinite(kurt) else 0.0, 3),
         "total_return": round(total_ret, 4),
         "annual_return": round(ann_ret, 4),
         "annual_vol": round(ann_vol, 4),

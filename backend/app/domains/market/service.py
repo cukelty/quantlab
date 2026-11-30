@@ -189,6 +189,22 @@ def start_fundamentals(start_year: int = 2019, end_year: int | None = None) -> s
                          message="等待拉取财务数据")
 
 
+def run_audit(ctx: TaskContext, payload: dict) -> dict:
+    """行情体检：逐只票查缺口/零成交/OHLC/复权跳变，结果落 datasets。"""
+    from app.domains.market import audit
+
+    symbols = payload.get("symbols")
+    out = audit.audit_all(symbols, progress=ctx.report)
+    return out
+
+
+runner.register("market.audit", run_audit)
+
+
+def start_audit(symbols: list[str] | None = None) -> str:
+    return runner.submit("market.audit", {"symbols": symbols}, message="等待体检")
+
+
 def start_update(universe: str, provider: str, start: str, end: str, sample_size: int) -> str:
     return runner.submit(
         "market.update",

@@ -118,6 +118,8 @@ export const api = {
   jobs: () => get('/api/system/jobs'),
   runJob: () => post('/api/system/jobs/run'),
   startJob: () => post('/api/system/jobs/run?background=true'),
+  auditSummary: () => get('/api/market/audit/summary'),
+  auditRun: (symbols?: string) => post(`/api/market/audit/run${symbols ? `?symbols=${symbols}` : ''}`),
 
   // 纸面交易
   paperAccounts: () => get('/api/paper/accounts'),

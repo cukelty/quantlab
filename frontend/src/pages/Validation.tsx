@@ -239,6 +239,15 @@ export default function Validation() {
                   <Col span={5}><Statistic title="测试段均值" value={fmtNum(result.summary.avg_test_sharpe, 2)} /></Col>
                   <Col span={4}><Statistic title="保留率" value={fmtNum(result.summary.retention, 2)} /></Col>
                 </Row>
+                {result.summary.pbo?.pbo !== undefined && result.summary.pbo?.pbo !== null && (
+                  <Alert
+                    style={{ marginTop: 12 }}
+                    showIcon
+                    type={result.summary.pbo.pbo <= 0.2 ? 'success' : result.summary.pbo.pbo <= 0.4 ? 'warning' : 'error'}
+                    message={`PBO 过拟合概率 ≈ ${fmtNum(result.summary.pbo.pbo, 2)}（${result.summary.pbo.n_folds} 个窗口）`}
+                    description={result.summary.pbo.note + ' 训练段选出的参数，在样本外排到后 50% 的窗口占比越高，越说明参数是在拟合噪声。'}
+                  />
+                )}
                 <Alert
                   style={{ marginTop: 14 }}
                   showIcon
@@ -284,6 +293,20 @@ export default function Validation() {
 
           {result?.rows && (
             <Card className="panel" title={`参数扫描（${result.rows.length} 组）`}>
+              {result.significance && (
+                <Alert
+                  style={{ marginBottom: 12 }}
+                  showIcon
+                  type={(result.significance.dsr ?? 0) >= 0.95 ? 'success' : (result.significance.dsr ?? 0) >= 0.8 ? 'warning' : 'error'}
+                  message={`多重检验校正 DSR = ${fmtNum(result.significance.dsr, 3)}（${result.significance.note}）`}
+                  description={
+                    `扫了 ${result.n_trials} 组参数，随机也能拿到年化夏普约 ${fmtNum(result.significance.sr0_ann, 2)}；`
+                    + `最优组夏普 ${fmtNum(result.significance.sharpe_ann, 2)} 扣掉这个门槛后，`
+                    + `显著性概率 ${fmtNum(result.significance.dsr, 3)}。`
+                    + `低于 0.95 不要当"找到了策略"，只当"值得再验一遍"。`
+                  }
+                />
+              )}
               <Table
                 size="small"
                 rowKey={(r: any) => JSON.stringify(r.params)}

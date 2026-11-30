@@ -57,31 +57,50 @@ class BoardRules:
     t_plus_1: bool = True
 
 
+ST_LIMIT_PCT = 0.05
+
+
 def board_rules(symbol: str) -> BoardRules:
     _, board = board_of(symbol)
     return BoardRules(limit_pct=price_limit_pct(symbol, board))
 
 
-def limit_up_price(prev_close: float, symbol: str) -> float:
-    rules = board_rules(symbol)
-    return round(prev_close * (1 + rules.limit_pct) + 1e-8, 2)
+def limit_pct_of(symbol: str, is_st: bool = False) -> float:
+    """当日涨跌幅上限。
+
+    ST 的影响只存在于主板：注册制后创业板/科创板的 ST 仍是 20%，
+    北交所 30%，都不受戴帽影响。
+    """
+    _, board = board_of(symbol)
+    if board in ("star", "chinext"):
+        return 0.20
+    if board == "bse":
+        return 0.30
+    return ST_LIMIT_PCT if is_st else 0.10
 
 
-def limit_down_price(prev_close: float, symbol: str) -> float:
-    rules = board_rules(symbol)
-    return round(prev_close * (1 - rules.limit_pct) + 1e-8, 2)
+def limit_up_price(prev_close: float, symbol: str, limit_pct: float | None = None) -> float:
+    pct = limit_pct if limit_pct is not None else board_rules(symbol).limit_pct
+    return round(prev_close * (1 + pct) + 1e-8, 2)
 
 
-def is_limit_up(price: float, prev_close: float, symbol: str) -> bool:
+def limit_down_price(prev_close: float, symbol: str, limit_pct: float | None = None) -> float:
+    pct = limit_pct if limit_pct is not None else board_rules(symbol).limit_pct
+    return round(prev_close * (1 - pct) + 1e-8, 2)
+
+
+def is_limit_up(price: float, prev_close: float, symbol: str,
+                limit_pct: float | None = None) -> bool:
     if prev_close <= 0:
         return False
-    return price >= limit_up_price(prev_close, symbol) * 0.999
+    return price >= limit_up_price(prev_close, symbol, limit_pct) * 0.999
 
 
-def is_limit_down(price: float, prev_close: float, symbol: str) -> bool:
+def is_limit_down(price: float, prev_close: float, symbol: str,
+                  limit_pct: float | None = None) -> bool:
     if prev_close <= 0:
         return False
-    return price <= limit_down_price(prev_close, symbol) * 1.001
+    return price <= limit_down_price(prev_close, symbol, limit_pct) * 1.001
 
 
 def buy_cost(value: float, cfg: CostConfig) -> float:

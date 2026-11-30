@@ -112,6 +112,18 @@ def cmd_fundamentals(args) -> int:
     return 0
 
 
+def cmd_audit(args) -> int:
+    from app.domains.market import audit
+
+    if args.summary:
+        print(json.dumps(audit.summary(), ensure_ascii=False, indent=2))
+        return 0
+    syms = [x.strip() for x in (args.symbols or "").split(",") if x.strip()] or None
+    out = audit.audit_all(syms, progress=lambda p, m: print(f"[{p:5.1f}%] {m}", flush=True))
+    print(json.dumps(out, ensure_ascii=False, indent=2))
+    return 0
+
+
 def sector_help() -> dict:
     return {"usage": ["universe snapshot 000300", "universe snapshot 000905 --name zz500",
                       "universe stats"]}
@@ -154,6 +166,11 @@ def main(argv: list[str] | None = None) -> int:
     fu.add_argument("end_year", nargs="?", type=int, default=None)
     fu.add_argument("--status", action="store_true", help="只看现状，不拉数据")
     fu.set_defaults(func=cmd_fundamentals)
+
+    au = sub.add_parser("audit", help="行情体检（回测数据门禁）")
+    au.add_argument("symbols", nargs="?", default=None, help="逗号分隔；不给=全部")
+    au.add_argument("--summary", action="store_true", help="只看上次体检结果")
+    au.set_defaults(func=cmd_audit)
 
     idx = sub.add_parser("index", help="同步指数日线（给基准用）")
     idx.add_argument("codes", nargs="*", default=None,

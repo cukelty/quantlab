@@ -30,6 +30,19 @@ def fundamentals_sync(start_year: int = 2019, end_year: int | None = None):
     return {"task_id": task_id, "status": "queued", "years": [start_year, end_year]}
 
 
+@router.get("/audit/summary", summary="数据体检汇总（回测门禁依据）")
+def audit_summary():
+    from app.domains.market import audit
+
+    return audit.summary()
+
+
+@router.post("/audit/run", summary="跑一次数据体检（异步任务）")
+def audit_run(symbols: str | None = Query(None, description="逗号分隔；不传=全部已入库标的")):
+    syms = [x.strip() for x in symbols.split(",") if x.strip()] if symbols else None
+    return {"task_id": service.start_audit(syms), "status": "queued"}
+
+
 @router.post("/index/sync", summary="同步指数日线（回测基准用）")
 def sync_index(code: str = "000300"):
     from app.domains.market import index_sync
