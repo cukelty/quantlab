@@ -1,0 +1,255 @@
+# QuantLab · 本地 A 股量化研究平台
+
+> 行情 → 策略 → 回测 → 实验，一条闭环。**免费数据源 + 单机部署 + 零云成本**，专注"把策略想法验证清楚"这件事。
+
+![python](https://img.shields.io/badge/Python-3.12-3776AB)
+![fastapi](https://img.shields.io/badge/FastAPI-0.115-009688)
+![react](https://img.shields.io/badge/React-18-61DAFB)
+![license](https://img.shields.io/badge/license-MIT-green)
+
+---
+
+## 这是什么
+
+一个给个人研究者用的量化工作台，不是交易系统：
+
+- **数据中心**：免费数据源（AkShare / baostock / 合成兜底）接入，Parquet 落库，DuckDB 查询，质量分级
+- **策略中心**：策略就是 Python 文件，内置 Monaco 编辑器，**保存即 Git 提交**，版本可 diff、可回滚
+- **回测中心**：A 股规则完整模拟（T+1 / 涨跌停 / 整手 / 停牌 / 成交量约束 / 费用 / 滑点），异步任务执行
+- **实验对比**：多回测并排对比、参数扫描（看参数平原，而非单点最优）
+- **前端控制台**：React + Ant Design + ECharts 深色主题，演示级界面
+
+明确不做：券商交易接口、多用户权限体系、分布式集群。这些是第二阶段的事。
+
+---
+
+## 快速开始
+
+```bash
+# 1. 安装依赖（需要 uv 和 node）
+./scripts/setup.sh
+
+# 2. 开发模式（前端热更新）
+./scripts/dev.sh
+#    后端 http://127.0.0.1:8000/docs
+#    前端 http://127.0.0.1:5173
+
+# 3. 或者：构建前端后单端口演示
+cd frontend && npm run build && cd ..
+cd backend && .venv/bin/uvicorn app.main:app --host 127.0.0.1 --port 8000
+#    打开 http://127.0.0.1:8000
+```
+
+首次打开后：
+
+1. 进「数据中心」→ 选 `demo` 标的池、数据源 `akshare` → 点「开始更新」（约 2 分钟，30 只标的 6 年日线）
+2. 进「回测中心」→ 选 `20 日动量轮动` → 提交回测
+3. 进「实验对比」→ 勾选两条回测对比，或做一次参数扫描
+
+> 数据源受限（公司网络 / 被限流）时，平台会自动降级到内置合成数据，保证流程永远能跑通，只是数据不是真实的。
+
+---
+
+## 目录结构
+
+```
+quantlab/
+├── backend/
+│   ├── app/
+│   │   ├── core/                # 配置、日志
+│   │   ├── infra/               # SQLite 元数据库、异步任务执行器
+│   │   ├── domains/             # ★ 业务域（未来微服务的天然边界）
+│   │   │   ├── market/          #   行情：providers / storage / service / router
+│   │   │   ├── strategy/        #   策略：repository(文件+git) / templates / service
+│   │   │   ├── backtest/        #   回测：context / rules / engine / metrics / service
+│   │   │   ├── experiment/      #   实验对比
+│   │   │   └── system/          #   健康检查、任务、仪表盘
+│   │   ├── cli.py               # 命令行入口（fetch / status / backtest）
+│   │   └── main.py              # 装配层，只做路由挂载
+│   ├── strategies/              # 策略文件（git 管理）
+│   └── tests/
+├── frontend/                    # React + TS + AntD + ECharts + Monaco
+├── data/                        # Parquet 行情、SQLite 元数据、回测结果（不入库）
+├── docs/                        # 设计文档
+└── scripts/                     # setup / dev / start
+```
+
+---
+
+## 架构一句话版
+
+```
+React 控制台 ──REST/轮询──► FastAPI 装配层
+                              ├── market   服务：取数、落库、质量校验
+                              ├── strategy 服务：文件、schema、git 版本
+                              ├── backtest 服务：任务提交、引擎、报告
+                              └── experiment 服务：对比、扫描
+                                    │
+                        DuckDB+Parquet（行情） / SQLite（元数据、任务、实验）
+```
+
+**分层规则**（也是将来拆微服务的依据）：
+
+1. `router` 只做参数校验和 DTO，不写业务
+2. `service` 承载业务，跨域只通过 service 调用，不直接读别的域的表
+3. 每个域对外是一个 HTTP 前缀（`/api/market`、`/api/strategy`…），拆服务时整目录搬走即可
+4. 重数据（行情）与轻数据（元数据）物理分离，换 ClickHouse / PostgreSQL 只动 storage 层
+
+详见 [docs/01-architecture.md](docs/01-architecture.md)。
+
+---
+
+## 策略开发
+
+策略 = 一个目录，两个文件：
+
+```
+backend/strategies/<strategy_id>/
+├── meta.json      # 名称、描述、参数 JSON Schema
+└── strategy.py    # 策略实现
+```
+
+最小实现：
+
+```python
+import pandas as pd
+
+class Strategy:
+    def generate(self, ctx) -> pd.DataFrame:
+        px = ctx.data["close_adj"]                       # 复权收盘价宽表
+        score = px.pct_change(int(ctx.params["lookback"]))
+        dates = ctx.rebalance_dates(ctx.params["rebalance"])
+        s = score.loc[score.index.intersection(dates)]
+        return s.rank(axis=1, ascending=False).le(int(ctx.params["top_n"]))
+```
+
+规则：
+
+- **只输出目标权重/选股掩码**，不取数、不下单、不算成本 —— 同一份代码可直接复用于回测、纸面、实盘
+- 返回 `bool` 矩阵 = 等权持有选中标的；返回 `float` 矩阵 = 按权重（合计 > 1 会自动归一）
+- 信号在 `t` 日产生，引擎在 `t+1` 交易日**开盘**执行，天然无未来函数
+- 参数表单由 `meta.json` 的 JSON Schema 自动渲染，加参数前端零改动
+
+细节与 ctx 全部接口见 [docs/04-strategy-spec.md](docs/04-strategy-spec.md)。
+
+---
+
+## 回测规则（A 股）
+
+| 规则 | 处理方式 |
+|---|---|
+| T+1 | 当日买入不可卖（先卖后买的执行顺序天然满足） |
+| 涨跌停 | 按板别（主板 10% / 创业板·科创 20% / 北交所 30%），开盘触板则不成交 |
+| 整手 | 100 股向下取整 |
+| 停牌 | 当日成交量 0 视为不可交易 |
+| 成交量约束 | 单标的单日不超过当日成交量的 10% |
+| 费用 | 佣金万 2.5（最低 5 元）+ 印花税 0.1%（卖出）+ 过户费 |
+| 滑点 | 默认 5 bps 单边，可调 |
+| 复权 | 收益用复权价（close × adj_factor），涨跌停用原始价 |
+
+指标定义（夏普用 252 交易日、无风险利率 0）见 [docs/05-backtest-rules.md](docs/05-backtest-rules.md)。
+
+---
+
+## 接口
+
+启动后自动生成：`/docs`（Swagger UI）、`/openapi.json`。
+
+主要端点：
+
+```
+GET  /api/system/dashboard          首页概览
+GET  /api/market/providers          数据源可用性
+POST /api/market/update             触发数据更新（异步任务）
+GET  /api/market/bars               单标的 K 线
+
+GET  /api/strategy                  策略列表
+PUT  /api/strategy/{id}/code        保存代码（自动 git commit）
+GET  /api/strategy/{id}/versions    版本历史
+
+POST /api/backtest/run              提交回测（异步）
+GET  /api/backtest/runs/{id}        回测详情（含完整结果）
+POST /api/backtest/sweep            参数扫描（异步）
+GET  /api/experiment/compare        多回测对比
+```
+
+任务模型：`POST` 返回 `task_id`，前端轮询 `GET /api/system/tasks/{id}` 拿 `progress` 和 `status`。
+详见 [docs/03-api.md](docs/03-api.md)。
+
+---
+
+## 配置
+
+所有配置集中在 `backend/app/core/config.py`，可用 `.env` 覆盖：
+
+```bash
+cp backend/.env.example backend/.env
+```
+
+常用项：
+
+| 变量 | 默认 | 说明 |
+|---|---|---|
+| `DEFAULT_PROVIDER` | `auto` | auto / akshare / baostock / synthetic |
+| `DEFAULT_UNIVERSE` | `demo` | 标的池 |
+| `INITIAL_CASH` | `1000000` | 回测初始资金 |
+| `COMMISSION_RATE` | `0.00025` | 佣金率 |
+| `SLIPPAGE_BPS` | `5` | 滑点（bps） |
+| `MAX_WORKERS` | `2` | 回测并发任务数 |
+
+---
+
+## 推送到 Gitee / GitHub
+
+本仓库已经是 Git 仓库，策略保存会自动产生提交。推送到远端：
+
+```bash
+# GitHub
+git remote add origin git@github.com:<you>/quantlab.git
+git push -u origin main
+
+# Gitee
+git remote add origin git@gitee.com:<you>/quantlab.git
+git push -u origin main
+```
+
+> `.gitignore` 已排除 `data/`（行情与回测结果体积大、可重建）、`.venv`、`node_modules`。
+> 策略目录 `backend/strategies/` 会入库 —— 这是你最有价值的资产。
+
+---
+
+## 常见问题
+
+**Q：数据更新报"Connection aborted"？**
+免费接口（东方财富/新浪）有频控。平台已做重试 + 节流 + 多源降级；仍失败时可改用 `baostock` 或 `synthetic`，或在终端直接跑：
+
+```bash
+cd backend && .venv/bin/python -m app.cli fetch --universe demo --size 30
+```
+
+**Q：回测很慢？**
+单标的日频约 0.1–0.3 秒；30 标的 8 年 ≈ 5–10 秒。分钟级或全市场请等 Phase 3 的向量化引擎。
+
+**Q：为什么结果和别处不一样？**
+大概率是这四点之一：复权处理、成交时点（开盘 vs 收盘）、费用/滑点、是否剔除退市股。本平台的每个假设都写在文档里。
+
+**Q：能实盘吗？**
+当前版本不接券商。建议先纸面跟踪 1–3 个月，再评估。
+
+---
+
+## 路线图
+
+- [x] Phase 1 数据层：多源接入、增量落库、质量校验
+- [x] Phase 2 回测：A 股规则、异步任务、报告、实验对比
+- [ ] Phase 3 研究增强：因子库与 IC 分析、向量化全市场引擎、样本内外自动切分
+- [ ] Phase 4 纸面交易：每日信号、模拟持仓、偏离监控
+- [ ] Phase 5 扩展：港股/美股/加密 Provider、实盘接入、多用户
+
+详见 [docs/06-roadmap.md](docs/06-roadmap.md)。
+
+---
+
+## License
+
+MIT
