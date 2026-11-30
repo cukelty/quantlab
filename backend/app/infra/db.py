@@ -21,10 +21,61 @@ CREATE TABLE IF NOT EXISTS symbols (
     exchange    TEXT,
     board       TEXT,
     listed_date TEXT,
+    delisted_date TEXT,
     is_active   INTEGER DEFAULT 1,
     updated_at  TEXT,
     PRIMARY KEY (market, symbol)
 );
+
+CREATE TABLE IF NOT EXISTS trading_days (
+    market TEXT NOT NULL,
+    date   TEXT NOT NULL,
+    PRIMARY KEY (market, date)
+);
+
+CREATE TABLE IF NOT EXISTS universe_members (
+    universe  TEXT NOT NULL,
+    symbol    TEXT NOT NULL,
+    start_date TEXT,
+    end_date   TEXT,
+    PRIMARY KEY (universe, symbol, start_date)
+);
+
+CREATE TABLE IF NOT EXISTS paper_accounts (
+    id          TEXT PRIMARY KEY,
+    strategy_id TEXT,
+    params      TEXT,
+    universe    TEXT,
+    cash        REAL,
+    created_at  TEXT,
+    updated_at  TEXT
+);
+
+CREATE TABLE IF NOT EXISTS paper_holdings (
+    account_id TEXT NOT NULL,
+    symbol     TEXT NOT NULL,
+    shares     INTEGER,
+    cost       REAL,
+    updated_at TEXT,
+    PRIMARY KEY (account_id, symbol)
+);
+
+CREATE TABLE IF NOT EXISTS paper_orders (
+    id          TEXT PRIMARY KEY,
+    account_id  TEXT,
+    trade_date  TEXT,
+    symbol      TEXT,
+    side        TEXT,
+    shares      INTEGER,
+    price       REAL,
+    amount      REAL,
+    fee         REAL,
+    status      TEXT,
+    note        TEXT,
+    created_at  TEXT
+);
+
+CREATE INDEX IF NOT EXISTS idx_paper_orders ON paper_orders(account_id, trade_date);
 
 CREATE TABLE IF NOT EXISTS datasets (
     market      TEXT NOT NULL,
@@ -58,6 +109,7 @@ CREATE TABLE IF NOT EXISTS runs (
     user_id         TEXT DEFAULT 'local',
     strategy_id     TEXT,
     strategy_version TEXT,
+    engine_version  TEXT,
     params          TEXT,
     universe        TEXT,
     start_date      TEXT,
@@ -94,6 +146,17 @@ def _connect() -> sqlite3.Connection:
 def init_db() -> None:
     with _connect() as conn:
         conn.executescript(SCHEMA)
+        _migrate(conn)
+
+
+def _migrate(conn: sqlite3.Connection) -> None:
+    """轻量迁移：给老库补列，避免用户必须删库重建。"""
+    cols = {r["name"] for r in conn.execute("PRAGMA table_info(runs)").fetchall()}
+    if "engine_version" not in cols:
+        conn.execute("ALTER TABLE runs ADD COLUMN engine_version TEXT")
+    sym_cols = {r["name"] for r in conn.execute("PRAGMA table_info(symbols)").fetchall()}
+    if "delisted_date" not in sym_cols:
+        conn.execute("ALTER TABLE symbols ADD COLUMN delisted_date TEXT")
 
 
 @contextmanager

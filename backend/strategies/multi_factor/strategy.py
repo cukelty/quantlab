@@ -11,9 +11,9 @@ def _z(df: pd.DataFrame) -> pd.DataFrame:
 class Strategy:
     def generate(self, ctx) -> pd.DataFrame:
         px = ctx.data["close_adj"]
-        ret = px.pct_change()
-        mom = px.pct_change(60)
-        rev = -px.pct_change(5)
+        ret = px.pct_change(fill_method=None)
+        mom = px.pct_change(60, fill_method=None)
+        rev = -px.pct_change(5, fill_method=None)
         vol = ret.rolling(20).std()
         score = (_z(mom) * float(ctx.params["w_mom"])
                  + _z(rev) * float(ctx.params["w_rev"])

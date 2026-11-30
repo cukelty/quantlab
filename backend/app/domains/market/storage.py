@@ -8,6 +8,7 @@
 """
 from __future__ import annotations
 
+import hashlib
 from pathlib import Path
 
 import duckdb
@@ -55,17 +56,30 @@ def upsert_bars(market: str, freq: str, symbol: str, df: pd.DataFrame, source: s
 
 
 def _quality(df: pd.DataFrame) -> str:
-    """轻量质量分级：broken(明显错误) / warn(有缺口) / ok。"""
+    """轻量质量分级：broken(明显错误) / warn(有缺口) / ok。
+
+    两个坑这里都避开了：
+    - 用真实交易日历判断缺口，不用 bdate_range（A 股有春节/国庆长假）
+    - 用复权价判断异动，否则除权日 30% 的跳空会被误判成异常
+    """
     if df.empty:
         return "broken"
     if (df["close"] <= 0).any() or (df["high"] < df["low"]).any():
         return "broken"
-    idx = pd.bdate_range(df.index.min(), df.index.max())
-    missing = 1 - len(df) / max(len(idx), 1)
-    if missing > 0.25:
-        return "warn"
-    pct = df["close"].pct_change().abs()
-    if (pct > 0.25).any():
+
+    from app.domains.market.calendar import ensure_calendar
+
+    start = df.index.min().strftime("%Y-%m-%d")
+    end = df.index.max().strftime("%Y-%m-%d")
+    cal = ensure_calendar(start, end)
+    cal = cal[(cal >= df.index.min()) & (cal <= df.index.max())]
+    if len(cal) > 0:
+        missing = 1 - len(df.index.intersection(cal)) / len(cal)
+        if missing > 0.1:
+            return "warn"
+
+    adj_close = df["close"] * df.get("adj_factor", 1.0)
+    if (adj_close.pct_change().abs() > 0.30).any():
         return "warn"
     return "ok"
 
@@ -116,6 +130,45 @@ def load_panel(
     if "close" in out and "adj_factor" in out:
         out["close_adj"] = out["close"] * out["adj_factor"]
     return out
+
+
+def data_fingerprint(market: str = "cn", freq: str = "1d") -> str:
+    """行情内容指纹。
+
+    与"标的数|行数|区间"这种元数据哈希不同，聚合校验和对**内容**敏感：
+    修正一条错价、补一次复权因子、替换数据源，指纹都会变。
+    这样 run_id 才不会错误命中共用旧结果的缓存。
+    """
+    d = settings.bars_dir / f"market={market}" / f"freq={freq}"
+    if not d.exists() or not any(d.glob("*.parquet")):
+        return "empty"
+    pattern = str(d / "*.parquet")
+    q = f"""
+        SELECT symbol,
+               COUNT(*) AS n,
+               MIN(CAST(date AS DATE)) AS a,
+               MAX(CAST(date AS DATE)) AS b,
+               ROUND(SUM(close), 4) AS sc,
+               ROUND(SUM(volume), 2) AS sv,
+               ROUND(SUM(adj_factor), 6) AS sf
+        FROM read_parquet('{pattern}')
+        GROUP BY symbol ORDER BY symbol
+    """
+    con = duckdb.connect()
+    try:
+        rows = con.execute(q).fetchall()
+    except Exception:  # noqa: BLE001
+        # 兜底：某些文件可能缺 date 列（历史遗留/外部导入），
+        # 此时退化为"文件元信息哈希"——不如内容哈希精确，但绝不阻断回测。
+        con.close()
+        meta = sorted((f.name, f.stat().st_size, f.stat().st_mtime_ns) for f in d.glob("*.parquet"))
+        return hashlib.sha1(repr(meta).encode()).hexdigest()[:16]
+    finally:
+        try:
+            con.close()
+        except Exception:  # noqa: BLE001
+            pass
+    return hashlib.sha1(repr(rows).encode()).hexdigest()[:16]
 
 
 def dataset_summary(market: str = "cn", freq: str = "1d") -> list[dict]:

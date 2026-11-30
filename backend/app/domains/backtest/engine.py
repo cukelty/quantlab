@@ -2,12 +2,15 @@
 
 设计要点：
 1. **信号与执行分离**：t 日收盘产生的信号，在 t+1 个交易日开盘执行，天然规避未来函数。
-2. **组合层**：策略只给目标权重，引擎负责调仓、成本、约束。
-3. **规则层**：T+1、涨跌停、整手、停牌、成交量约束、费用、滑点全部在 rules.py。
-4. 单机日频场景，纯 Python 循环已足够（30 标的 × 10 年 < 30 秒）。
+2. **估值价与成交价分离**：停牌/缺失日估值用最后有效价，否则持仓会"凭空消失"，
+   净值出现假台阶，直接污染波动率与回撤。成交价仍用当日真实价格。
+3. **组合层**：策略只给目标权重，引擎负责调仓、成本、约束。
+4. **规则层**：T+1、涨跌停、整手、停牌、成交量约束、费用、滑点全部在 rules.py。
+5. 单机日频场景，纯 Python 循环已足够（30 标的 × 10 年 < 30 秒）。
 """
 from __future__ import annotations
 
+import math
 from dataclasses import dataclass
 
 import numpy as np
@@ -19,6 +22,8 @@ from app.domains.backtest.rules import (
     CostConfig, buy_cost, exec_price, is_limit_down, is_limit_up,
     max_shares_by_volume, round_lot, sell_cost,
 )
+
+BENCHMARK_MODES = ("ew_bh", "ew_daily", "none")
 
 
 @dataclass
@@ -53,30 +58,85 @@ def _normalize_weights(raw: pd.DataFrame, symbols: list[str]) -> pd.DataFrame:
     return w
 
 
+def _benchmark_curve(close_adj: pd.DataFrame, index: pd.DatetimeIndex,
+                     initial_cash: float, mode: str = "ew_bh") -> pd.Series:
+    """基准净值。
+
+    ew_bh    : 期初等权、此后不再平衡（真正的"等权买入持有"）
+    ew_daily : 每日再平衡的等权组合（旧口径，保留用于对照）
+    none     : 现金不动
+    """
+    if mode == "none" or close_adj.empty:
+        return pd.Series(float(initial_cash), index=index)
+
+    px = close_adj.ffill()
+    px = px.loc[:, px.notna().any()]
+    if px.empty:
+        return pd.Series(float(initial_cash), index=index)
+
+    if mode == "ew_daily":
+        curve = (px.pct_change().mean(axis=1).fillna(0) + 1).cumprod()
+    else:
+        first = px.apply(lambda s: s.dropna().iloc[0])
+        curve = px.div(first).mean(axis=1)
+    curve = curve * float(initial_cash)
+    return curve.reindex(index).ffill()
+
+
 def run_backtest(
     panel: dict[str, pd.DataFrame],
     symbols: list[str],
-    strategy,
-    params: dict,
-    cfg: CostConfig,
-    start: str,
-    end: str,
+    strategy=None,
+    params: dict | None = None,
+    cfg: CostConfig | None = None,
+    start: str = "",
+    end: str = "",
     meta: dict | None = None,
+    weights: pd.DataFrame | None = None,
+    benchmark: str = "ew_bh",
 ) -> BacktestResult:
+    """执行一次组合回测。
+
+    两种调用方式：
+    - 传 strategy + params：引擎内部调用策略（常规路径）
+    - 传 weights：使用外部已算好的权重（用于策略子进程隔离）
+    """
+    cfg = cfg or CostConfig()
+    params = params or {}
+
+    # 只保留真正有数据的标的，避免报告里"标的 30 只"实际只有 28 只
+    close_all = panel["close"].reindex(columns=symbols)
+    valid = close_all.notna().any()
+    symbols = [s for s in symbols if bool(valid.get(s, False))]
+    if not symbols:
+        raise ValueError("所选标的在区间内没有任何行情数据")
+
     open_px = panel["open"].reindex(columns=symbols)
     close_px = panel["close"].reindex(columns=symbols)
     close_adj = panel["close_adj"].reindex(columns=symbols)
     volume = panel["volume"].reindex(columns=symbols)
-    calendar = open_px.index
-    prev_close = close_px.shift(1)
 
-    ctx = Context(params=params, data={k: v.reindex(columns=symbols) for k, v in panel.items()},
-                  calendar=calendar, start=start, end=end, meta=meta or {})
-    raw = strategy.generate(ctx)
-    if raw is None or len(raw) == 0:
-        raise ValueError("策略未产生任何信号")
-    raw.index = pd.to_datetime(raw.index)
-    weights = _normalize_weights(raw, symbols)
+    # ---- 估值价：停牌/缺失日用最后有效价 ----
+    mark_close = close_px.ffill()
+    mark_open = open_px.ffill()
+    # 涨跌停基准：交易所规则是"前一有效收盘"，停牌复牌日不能用 NaN 当基准
+    prev_close = mark_close.shift(1)
+
+    calendar = open_px.index
+
+    if weights is None:
+        if strategy is None:
+            raise ValueError("必须提供 strategy 或 weights")
+        ctx = Context(params=params, data={k: v.reindex(columns=symbols) for k, v in panel.items()},
+                      calendar=calendar, start=start, end=end, meta=meta or {})
+        raw = strategy.generate(ctx)
+        if raw is None or len(raw) == 0:
+            raise ValueError("策略未产生任何信号")
+        weights = raw
+
+    weights = weights.copy()
+    weights.index = pd.to_datetime(weights.index)
+    weights = _normalize_weights(weights, symbols)
 
     # 信号日 -> 执行日（下一个交易日）
     schedule: dict[pd.Timestamp, pd.Series] = {}
@@ -93,39 +153,53 @@ def run_backtest(
     turnover_value = 0.0
     fees_total = 0.0
     last_target: pd.Series | None = None
-    last_signal_date = None
+    forced_exits = 0
 
     for d in calendar:
         o = open_px.loc[d]
         c = close_px.loc[d]
+        mo = mark_open.loc[d]
+        mc = mark_close.loc[d]
         v = volume.loc[d]
         pc = prev_close.loc[d]
 
         if d in schedule:
             last_target = schedule[d]
-            last_signal_date = d
 
         if last_target is not None:
-            equity_open = cash + sum(sh * float(o.get(s, 0) or 0) for s, sh in positions.items() if pd.notna(o.get(s)))
+            # 开盘估值用"最后有效价"，停牌股不会让总资产瞬间缩水
+            equity_open = cash
+            for s, sh in positions.items():
+                p = mo.get(s)
+                if p is not None and pd.notna(p):
+                    equity_open += sh * float(p)
             target_w = last_target.fillna(0.0)
 
             # ---------- 先卖 ----------
             for s in list(positions.keys()):
-                px = float(o.get(s, np.nan))
-                if not np.isfinite(px) or px <= 0:
+                px = o.get(s)
+                if px is None or not math.isfinite(float(px)) or float(px) <= 0:
                     continue
-                if float(v.get(s, 0) or 0) <= 0:      # 停牌
-                    continue
-                pclose = pc.get(s, np.nan)
-                if pd.notna(pclose) and is_limit_down(px, float(pclose), s):
-                    continue
+                px = float(px)
+                vol = v.get(s, 0)
+                if vol is None or not math.isfinite(float(vol)) or float(vol) <= 0:
+                    continue                      # 停牌
+                pclose = pc.get(s)
+                if pclose is not None and pd.notna(pclose) and is_limit_down(px, float(pclose), s):
+                    continue                      # 跌停卖不出
                 w = float(target_w.get(s, 0.0))
                 cur_val = positions[s] * px
-                tgt_val = equity_open * w
-                if cur_val - tgt_val < cfg.min_trade_value:
-                    continue
-                shares = round_lot((cur_val - tgt_val) / px, cfg.lot_size)
-                shares = min(shares, positions[s], max_shares_by_volume(float(v.get(s, 0)), cfg))
+                if w <= 0:
+                    # 目标为 0：无条件清仓，不受最小交易金额限制，
+                    # 否则小额残余会变成永远卖不掉的僵尸持仓
+                    shares = positions[s]
+                    forced_exits += 1
+                else:
+                    tgt_val = equity_open * w
+                    if cur_val - tgt_val < cfg.min_trade_value:
+                        continue
+                    shares = round_lot((cur_val - tgt_val) / px, cfg.lot_size)
+                shares = min(shares, positions[s], max_shares_by_volume(float(vol), cfg))
                 if shares <= 0:
                     continue
                 ep = exec_price(px, "sell", cfg)
@@ -136,7 +210,7 @@ def run_backtest(
                 turnover_value += gross
                 positions[s] -= shares
                 if positions[s] <= 0:
-                    positions.pop(s)
+                    positions.pop(s, None)
                     cost_basis.pop(s, None)
                 trades.append({"date": d.strftime("%Y-%m-%d"), "symbol": s, "side": "sell",
                                "shares": int(shares), "price": round(ep, 3),
@@ -144,24 +218,29 @@ def run_backtest(
 
             # ---------- 再买（按缺口大小排序）----------
             buys = []
-            for s in target_w[target_w > 0].index:
-                px = float(o.get(s, np.nan))
-                if not np.isfinite(px) or px <= 0:
+            for s in target_w.index:
+                w = float(target_w.get(s, 0.0))
+                if w <= 0:
                     continue
-                if float(v.get(s, 0) or 0) <= 0:
+                px = o.get(s)
+                if px is None or not math.isfinite(float(px)) or float(px) <= 0:
                     continue
-                pclose = pc.get(s, np.nan)
-                if pd.notna(pclose) and is_limit_up(px, float(pclose), s):
+                px = float(px)
+                vol = v.get(s, 0)
+                if vol is None or not math.isfinite(float(vol)) or float(vol) <= 0:
                     continue
-                cur_val = positions.get(s, 0) * px
-                gap = equity_open * float(target_w[s]) - cur_val
+                pclose = pc.get(s)
+                if pclose is not None and pd.notna(pclose) and is_limit_up(px, float(pclose), s):
+                    continue                      # 涨停买不进
+                gap = equity_open * w - positions.get(s, 0) * px
                 if gap >= cfg.min_trade_value:
                     buys.append((gap, s))
             buys.sort(reverse=True)
 
             for gap, s in buys:
                 px = float(o[s])
-                cap_by_vol = max_shares_by_volume(float(v.get(s, 0) or 0), cfg)
+                vol = float(v.get(s, 0) or 0)
+                cap_by_vol = max_shares_by_volume(vol, cfg)
                 want = min(round_lot(gap / px, cfg.lot_size), cap_by_vol)
                 if want <= 0:
                     continue
@@ -170,8 +249,7 @@ def run_backtest(
                 shares = want
                 while shares >= cfg.lot_size:
                     gross = shares * ep
-                    fee = buy_cost(gross, cfg)
-                    if gross + fee <= cash:
+                    if gross + buy_cost(gross, cfg) <= cash:
                         break
                     shares -= cfg.lot_size
                 if shares < cfg.lot_size:
@@ -189,16 +267,20 @@ def run_backtest(
                                "shares": int(shares), "price": round(ep, 3),
                                "amount": round(gross, 2), "fee": round(fee, 2)})
 
-        equity = cash + sum(sh * float(c.get(s, 0) or 0) for s, sh in positions.items()
-                            if pd.notna(c.get(s)))
+        # ---------- 收盘估值 ----------
+        equity = cash
+        for s, sh in positions.items():
+            p = mc.get(s)
+            if p is not None and pd.notna(p):
+                equity += sh * float(p)
         timeline.append({"date": d.strftime("%Y-%m-%d"), "equity": round(equity, 2),
                          "cash": round(cash, 2), "positions": len(positions)})
 
     # ---------- 绩效 ----------
     eq = pd.Series([t["equity"] for t in timeline], index=pd.to_datetime([t["date"] for t in timeline]))
-    bench = (close_adj.ffill().pct_change().mean(axis=1).fillna(0) + 1).cumprod() * cfg.initial_cash
-    bench = bench.reindex(eq.index).ffill()
+    bench = _benchmark_curve(close_adj, eq.index, cfg.initial_cash, benchmark)
     metrics = compute_metrics(eq, bench, turnover_value, len(trades), fees_total, cfg)
+    metrics["benchmark_mode"] = benchmark
 
     timeline_out = []
     peak = -np.inf
@@ -224,9 +306,11 @@ def run_backtest(
                        "maxdd": round(float(dd), 4)})
 
     last = timeline[-1]
+    last_row = mark_close.iloc[-1]
     pos_rows = []
     for s, sh in positions.items():
-        px = float(close_px[s].iloc[-1])
+        px = last_row.get(s)
+        px = float(px) if px is not None and pd.notna(px) else 0.0
         pos_rows.append({"symbol": s, "shares": int(sh), "price": round(px, 2),
                          "value": round(sh * px, 2),
                          "weight": round(sh * px / last["equity"], 4) if last["equity"] else 0})
@@ -236,5 +320,6 @@ def run_backtest(
         trades=trades[-3000:], positions=sorted(pos_rows, key=lambda x: -x["value"]),
         stats={"trade_count": len(trades), "fees": round(fees_total, 2),
                "turnover_value": round(turnover_value, 2),
-               "start": start, "end": end, "symbols": len(symbols)},
+               "start": start, "end": end, "symbols": len(symbols),
+               "forced_exits": forced_exits},
     )

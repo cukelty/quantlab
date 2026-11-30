@@ -1,11 +1,11 @@
 """策略业务层。"""
 from __future__ import annotations
 
-import importlib.util
 import json
 from datetime import datetime
 from pathlib import Path
 
+from app.domains.strategy import loader
 from app.domains.strategy import repository as repo
 from app.domains.strategy.templates import TEMPLATES
 
@@ -133,16 +133,14 @@ def validate_params(schema: dict, params: dict) -> dict:
     return {"valid": not errors, "errors": errors}
 
 
+def repo_path(sid: str) -> Path:
+    """策略源码路径（供 loader / 子进程使用）。"""
+    return repo.path_of(sid) / "strategy.py"
+
+
 def load_module(sid: str):
-    """动态加载策略模块（供回测 worker 使用）。"""
-    path = Path(repo.path_of(sid)) / "strategy.py"
-    mod_name = f"quantlab_strategy_{sid}"
-    spec = importlib.util.spec_from_file_location(mod_name, path)
-    if spec is None or spec.loader is None:
-        raise ImportError(f"无法加载策略 {sid}")
-    module = importlib.util.module_from_spec(spec)
-    spec.loader.exec_module(module)
-    return module
+    """动态加载策略模块（进程内使用；回测走沙箱）。"""
+    return loader.load_module(repo_path(sid), sid)
 
 
 def defaults_from_schema(schema: dict) -> dict:

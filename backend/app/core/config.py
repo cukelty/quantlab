@@ -49,6 +49,9 @@ class Settings(BaseSettings):
     # ---- 任务执行 ----
     max_workers: int = 2
     task_timeout_seconds: int = 1800
+    strategy_mem_limit_mb: int = 2048
+    # 策略是否在独立子进程执行（False 时退回线程内执行，仅用于排障）
+    strategy_isolation: bool = True
 
     # ---- 策略版本 ----
     strategy_git_commit: bool = True

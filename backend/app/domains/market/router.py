@@ -27,6 +27,20 @@ def overview():
     return service.overview()
 
 
+@router.get("/calendar", summary="交易日历状态")
+def calendar_status():
+    from app.domains.market.calendar import calendar_status as status
+
+    return status()
+
+
+@router.get("/fingerprint", summary="行情内容指纹（回测可复现性依据）")
+def fingerprint():
+    from app.domains.market.storage import data_fingerprint
+
+    return {"snapshot": data_fingerprint()}
+
+
 @router.get("/symbols", summary="已注册标的列表")
 def symbols(universe: str = Query("demo")):
     return [
