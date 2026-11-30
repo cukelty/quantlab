@@ -1,0 +1,63 @@
+{
+  "id": "multi_factor",
+  "name": "三因子打分",
+  "description": "动量 + 短期反转 + 低波动，横截面 zscore 加权打分选股。",
+  "market": "cn",
+  "freq": "1d",
+  "author": "system",
+  "tags": [
+    "template"
+  ],
+  "params_schema": {
+    "type": "object",
+    "properties": {
+      "top_n": {
+        "type": "integer",
+        "title": "持仓只数",
+        "default": 10,
+        "minimum": 1,
+        "maximum": 50
+      },
+      "w_mom": {
+        "type": "number",
+        "title": "动量权重",
+        "default": 0.5,
+        "minimum": 0,
+        "maximum": 2
+      },
+      "w_rev": {
+        "type": "number",
+        "title": "反转权重",
+        "default": 0.3,
+        "minimum": 0,
+        "maximum": 2
+      },
+      "w_vol": {
+        "type": "number",
+        "title": "低波权重",
+        "default": 0.2,
+        "minimum": 0,
+        "maximum": 2
+      },
+      "rebalance": {
+        "type": "string",
+        "title": "调仓频率",
+        "default": "weekly",
+        "enum": [
+          "daily",
+          "weekly",
+          "monthly"
+        ]
+      }
+    },
+    "required": [
+      "top_n",
+      "w_mom",
+      "w_rev",
+      "w_vol",
+      "rebalance"
+    ]
+  },
+  "created_at": "2026-11-30T16:04:19",
+  "updated_at": "2026-11-30T16:04:19"
+}
