@@ -74,7 +74,14 @@ def resolve_universe(universe: str) -> list[SymbolInfo]:
         ).fetchall()
         if rows:
             return [SymbolInfo(symbol=r["symbol"], name=r["symbol"]) for r in rows]
-    return base_symbols("demo")
+
+    # 走到这里说明池名谁都不认识。以前这里 return base_symbols("demo")，
+    # 于是 "hs3000"（多打一个 0）会安静地在 30 只演示股上跑完并显示成功 ——
+    # 池名拼错必须炸，不能拿演示池顶包。
+    raise ValueError(
+        f"未知标的池「{universe}」。可用写法：demo / all / hs300 / zz500 / zz1000 / "
+        f"index:<代码>（如 index:000300）/ custom:<代码,代码>"
+    )
 
 
 def update_symbols_table(infos: list[SymbolInfo]) -> None:

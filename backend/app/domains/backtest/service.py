@@ -26,6 +26,39 @@ from app.infra.tasks import TaskContext, runner
 logger = logging.getLogger("quantlab.backtest")
 
 
+def validate_window(start: str, end: str) -> str | None:
+    """提交时就拦掉明显错的区间。
+
+    以前这些情况会被当成正常任务排队，跑完才在后台报"本地 0 只行情，去拉数据吧"——
+    用户照着提示抓了半小时数据，回来发现是自己把起止日期写反了。
+    """
+    try:
+        s, e = date.fromisoformat(start), date.fromisoformat(end)
+    except ValueError:
+        return f"日期必须是 YYYY-MM-DD（收到 {start} ~ {end}）"
+    if s > e:
+        return f"开始日期 {start} 晚于结束日期 {end}"
+    if s > date.today():
+        return f"开始日期 {start} 在未来，没有行情可回测"
+    if (e - s).days < 90:
+        return f"区间只有 {(e - s).days} 天：引擎要求至少 60 个交易日，请拉到 90 天以上"
+    return None
+
+
+def precheck(universe: str, benchmark: str) -> str | None:
+    """池名和基准口径在提交时就判 —— 这两样错了，后台跑再久也不会对。"""
+    from app.domains.market import service as market_service
+
+    try:
+        market_service.resolve_universe(universe)
+    except ValueError as exc:
+        return str(exc)
+    if benchmark in BENCHMARK_MODES or benchmark.startswith("index:"):
+        return None
+    return (f"未知基准口径「{benchmark}」。可用：ew_bh / ew_daily / none / index:<代码>"
+            f"（如 index:000300）")
+
+
 def _now() -> str:
     return datetime.now().isoformat(timespec="seconds")
 
@@ -304,12 +337,12 @@ def run_backtest_task(ctx: TaskContext, payload: dict) -> dict:
     with get_db() as db:
         db.execute(
             """INSERT INTO runs(id,strategy_id,strategy_version,engine_version,params,universe,
-                 start_date,end_date,cost_config,data_snapshot,status,created_at,user_id)
-               VALUES(?,?,?,?,?,?,?,?,?,?,?,?,?)
+                 start_date,end_date,cost_config,data_snapshot,status,created_at,user_id,purpose)
+               VALUES(?,?,?,?,?,?,?,?,?,?,?,?,?,?)
                ON CONFLICT(id) DO UPDATE SET status='running', created_at=excluded.created_at""",
             (run_id, sid, version, ENGINE_VERSION, json.dumps(params, ensure_ascii=False),
              universe, start, end, json.dumps(cost.to_dict()), data_snapshot_id(), "running", _now(),
-             auth.current_user_id() or "local"),
+             auth.current_user_id() or "local", payload.get("purpose") or "manual"),
         )
 
     weights = _generate(panel, symbols, sid, params, ctx)
@@ -496,9 +529,12 @@ def _visible_owner() -> str | None:
     return uid
 
 
-def list_runs(limit: int = 50, strategy_id: str | None = None) -> list[dict]:
+def list_runs(limit: int = 50, strategy_id: str | None = None,
+              include_derived: bool = False) -> list[dict]:
     q = "SELECT * FROM runs "
     where, args = [], []
+    if not include_derived:
+        where.append("(purpose IS NULL OR purpose='manual')")
     owner = _visible_owner()
     if owner:
         where.append("user_id=?")
@@ -608,6 +644,7 @@ def cost_sensitivity(run_id: str, multiples: tuple[float, ...] = (1, 2, 3, 5)) -
                 {"strategy_id": d["strategy_id"], "params": d.get("params") or {},
                  "universe": d.get("universe"), "start": d["start_date"], "end": d["end_date"],
                  "cost": scale_cost(base_cost, mult), "benchmark": bench,
+                 "purpose": "cost_sensitivity",
                  # 成本结论要看同一口径：原结果用哪个引擎，这里就用哪个
                  "engine": (d.get("result") or {}).get("engine") or "auto"},
             )

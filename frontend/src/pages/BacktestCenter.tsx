@@ -68,7 +68,7 @@ export default function BacktestCenter() {
         await loadRuns()
         nav(`/backtests/${t.result.run_id}`)
       } else {
-        message.error(`失败：${(t.error || '').slice(0, 200)}`)
+        message.error(`失败：${(t.error || '').split('\n')[0].slice(0, 160)}`)
       }
     } catch (e: any) {
       message.error(e.message)

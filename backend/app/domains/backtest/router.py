@@ -37,6 +37,9 @@ class SweepRequest(BaseModel):
 @router.post("/run", summary="提交回测（异步）")
 def submit(req: RunRequest):
     end = req.end or date.today().isoformat()
+    bad = service.validate_window(req.start, end) or service.precheck(req.universe, req.benchmark)
+    if bad:
+        raise HTTPException(400, bad)
     task_id = service.submit(req.strategy_id, req.params, req.universe, req.start, end,
                              req.cost, req.benchmark, req.engine)
     return {"task_id": task_id, "status": "queued"}
@@ -45,6 +48,11 @@ def submit(req: RunRequest):
 @router.post("/sweep", summary="提交参数扫描（异步）")
 def sweep(req: SweepRequest):
     end = req.end or date.today().isoformat()
+    bad = service.validate_window(req.start, end) or service.precheck(req.universe, req.benchmark)
+    if bad:
+        raise HTTPException(400, bad)
+    if not req.param_grid:
+        raise HTTPException(400, "参数网格为空：至少给一个参数和候选值")
     task_id = service.submit_sweep(req.strategy_id, req.params, req.param_grid,
                                    req.universe, req.start, end, req.cost, req.benchmark)
     return {"task_id": task_id, "status": "queued"}
@@ -70,6 +78,9 @@ class WalkForwardRequest(BaseModel):
 @router.post("/walkforward", summary="提交样本外验证（异步）")
 def walkforward(req: WalkForwardRequest):
     end = req.end or date.today().isoformat()
+    bad = service.validate_window(req.start, end) or service.precheck(req.universe, req.benchmark)
+    if bad:
+        raise HTTPException(400, bad)
     task_id = service.submit_walkforward(
         req.strategy_id, req.params, req.param_grid, req.universe, req.start, end,
         req.cost, req.benchmark, req.mode, req.n_splits, req.train_months,
@@ -140,8 +151,9 @@ def cost_sensitivity(run_id: str):
 
 
 @router.get("/runs", summary="回测列表")
-def runs(limit: int = Query(50, le=200), strategy_id: str | None = None):
-    return service.list_runs(limit, strategy_id)
+def runs(limit: int = Query(50, le=200), strategy_id: str | None = None,
+         include_derived: bool = Query(False, description="是否包含成本敏感度等派生的临时回测")):
+    return service.list_runs(limit, strategy_id, include_derived)
 
 
 @router.get("/runs/{run_id}", summary="回测详情（含完整结果）")

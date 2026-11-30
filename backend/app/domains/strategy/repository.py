@@ -6,6 +6,7 @@
 """
 from __future__ import annotations
 
+import hashlib
 import json
 import re
 import subprocess
@@ -160,11 +161,24 @@ def commit_strategy(sid: str, message: str) -> str | None:
 
 
 def head_version(sid: str) -> str:
-    rel = _git_rel(resolve_path(sid))
-    if not rel:
-        return "untracked"
-    code, out = _git("log", "-1", "--format=%h", "--", rel)
-    return out.splitlines()[0] if code == 0 and out else "untracked"
+    """策略版本号 = git 提交号 + 代码内容指纹。
+
+    只取 git 提交号是不够的：改了 strategy.py 还没 commit 时版本号不变，
+    回测缓存（run_id 含 version）会直接复用旧结果 —— 开发者会对着新代码看旧数字。
+    所以把 strategy.py 的内容哈希并进去，改一个字符就是一个新版本。
+    """
+    path = resolve_path(sid)
+    rel = _git_rel(path)
+    digest = ""
+    code_file = path / "strategy.py"
+    if code_file.exists():
+        digest = hashlib.sha1(code_file.read_bytes()).hexdigest()[:6]
+    base = "untracked"
+    if rel:
+        code, out = _git("log", "-1", "--format=%h", "--", rel)
+        if code == 0 and out:
+            base = out.splitlines()[0]
+    return f"{base}-{digest}" if digest else base
 
 
 def history(sid: str, limit: int = 20) -> list[dict]:

@@ -22,8 +22,12 @@ from app.domains.backtest.metrics import compute_metrics
 from app.domains.backtest.rules import CostConfig
 
 
-def _schedule(weights: pd.DataFrame, calendar: pd.DatetimeIndex) -> pd.DataFrame:
-    """信号日 -> 执行日（下一个交易日），执行日之间保持目标权重不变。"""
+def _schedule(weights: pd.DataFrame, calendar: pd.DatetimeIndex) -> tuple[pd.DataFrame, pd.Series]:
+    """信号日 -> 执行日（下一个交易日），并标出哪些执行日真的有信号。
+
+    返回值第二个是 mask：只在 mask 为 True 的日子调仓，其余日子持仓自然漂移。
+    （以前是"目标权重 ffill 到每一天"，等于每天再平衡，和慢引擎语义不一致。）
+    """
     rows = {}
     for ts, row in weights.iterrows():
         pos = calendar.searchsorted(ts, side="right")
@@ -33,7 +37,9 @@ def _schedule(weights: pd.DataFrame, calendar: pd.DatetimeIndex) -> pd.DataFrame
     if not rows:
         raise ValueError("策略未产生任何有效信号")
     sched = pd.DataFrame(rows).T.reindex(calendar).ffill().fillna(0.0)
-    return sched.clip(lower=0.0)
+    sig = pd.Series(False, index=calendar)
+    sig.loc[sched.index.intersection(pd.DatetimeIndex(list(rows)))] = True
+    return sched.clip(lower=0.0), sig
 
 
 def run_backtest_fast(panel: dict[str, pd.DataFrame], symbols: list[str],
@@ -59,19 +65,33 @@ def run_backtest_fast(panel: dict[str, pd.DataFrame], symbols: list[str],
 
     # 策略可能输出布尔/分数矩阵，必须先归一成 0~1 的目标权重，否则会隐含杠杆
     norm = _normalize_weights(weights, symbols)
-    tgt = _schedule(norm, calendar)
+    tgt, sig = _schedule(norm, calendar)
 
     mark = close_adj.ffill()
     ret = mark.pct_change(fill_method=None).fillna(0.0)
 
-    # 权重漂移：买入后不调仓，权重随价格自然变化
-    w_drift = tgt.shift(1).fillna(0.0)
-    gross_ret = (w_drift * ret).sum(axis=1)
-
-    # 换手成本：按目标权重相对"漂移后的实际权重"的变化计
-    drift_actual = w_drift * (1 + ret)
-    drift_actual = drift_actual.div(drift_actual.sum(axis=1).replace(0, np.nan), axis=0).fillna(0.0)
-    turnover = (tgt - drift_actual).abs().sum(axis=1)
+    # 逐日递推持仓权重：信号日拉回目标，其余日按收益自然漂移。
+    # 这一步必须真递推 —— 用「目标权重 × 当日收益」求和的写法，等价于每天再平衡，
+    # 会把月频策略的收益算成日频再平衡的收益（慢引擎那次修复踩的就是这个坑）。
+    tgt_arr = tgt.to_numpy(dtype=float)
+    ret_arr = np.nan_to_num(ret.to_numpy(dtype=float))
+    sig_arr = sig.to_numpy()
+    n_days, n_sym = ret_arr.shape
+    w = np.zeros((n_days + 1, n_sym))
+    turnover = np.zeros(n_days)
+    for t in range(n_days):
+        prev = w[t]
+        if sig_arr[t]:
+            target = tgt_arr[t]
+            turnover[t] = float(np.abs(target - prev).sum())
+            w[t + 1] = target
+        else:
+            val = prev * (1.0 + ret_arr[t])
+            ssum = float(val.sum())
+            w[t + 1] = val / ssum if ssum > 1e-12 else prev
+    held = pd.DataFrame(w[1:], index=calendar, columns=symbols)
+    gross_ret = (held.shift(1).fillna(0.0) * ret).sum(axis=1)
+    turnover = pd.Series(turnover, index=calendar)
     rebal = turnover > 1e-9
 
     one_way = (cfg.commission_rate + cfg.transfer_fee_rate

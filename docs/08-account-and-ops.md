@@ -515,6 +515,9 @@ CLI：`python -m app.cli audit`（全部）/ `audit 600519,000858` / `audit --su
 `close_adj` 是前复权价，与 `bps` 不同量纲，除出来的 PB 会随时间漂移（越往前越小），
 排序直接失真。策略里显式取 `ctx.data["close"]`。
 
+> ⚠️ **本节数字由 engine 1.3.0 产出，已被 docs/10 的自查修复作废**（分红未计入、调仓语义）。
+> 保留在这里是为了对照"修之前是什么样"。现行数字见 [docs/10-self-check.md](10-self-check.md)。
+
 四个策略在 hs300 上（2019-01~2026-11，loop，index:000300）的实测：
 
 | 策略 | 年化 | 超额 | 夏普 | MDD | 年换手 |

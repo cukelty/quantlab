@@ -1,7 +1,7 @@
 {
   "id": "buy_hold",
   "name": "等权买入持有",
-  "description": "基准策略：全池等权持有，用于对照。",
+  "description": "基准策略：首个交易日等权建仓后一直持有（不再平衡），用于对照。",
   "market": "cn",
   "freq": "1d",
   "author": "system",

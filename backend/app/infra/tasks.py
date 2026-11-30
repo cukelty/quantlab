@@ -11,7 +11,7 @@ from __future__ import annotations
 
 import json
 import threading
-import traceback
+import logging
 import uuid
 from concurrent.futures import ThreadPoolExecutor
 from dataclasses import dataclass, field
@@ -20,6 +20,8 @@ from typing import Any, Callable
 
 from app.core.config import settings
 from app.infra.db import get_db
+
+logger = logging.getLogger("quantlab.tasks")
 
 Handler = Callable[["TaskContext", dict], Any]
 
@@ -136,9 +138,12 @@ class TaskRunner:
                 db.execute("UPDATE tasks SET status=?, finished_at=? WHERE id=?",
                            ("cancelled", _now(), task_id))
         except Exception as exc:  # noqa: BLE001
+            # 用户只该看到一句人话。traceback 进日志，不进 API 响应 ——
+            # 前端弹出的 "失败：..." 里塞 2000 字堆栈，等于什么都没说。
+            logger.exception("任务 %s(%s) 失败", task_id, task_type)
             with get_db() as db:
                 db.execute("UPDATE tasks SET status=?, finished_at=?, error=? WHERE id=?",
-                           ("failed", _now(), f"{exc}\n{traceback.format_exc()[-2000:]}", task_id))
+                           ("failed", _now(), str(exc) or exc.__class__.__name__, task_id))
         finally:
             with self._lock:
                 self._cancel_flags.pop(task_id, None)

@@ -199,6 +199,7 @@ def run_backtest(
     turnover_value = 0.0
     fees_total = 0.0
     last_target: pd.Series | None = None
+    need_rebalance = False
     forced_exits = 0
     # 成交质量：回测最容易被质疑的是"这些单子在当时根本成交不了"。
     # 逐单记下被什么挡住，比在报告里写一句"已考虑涨跌停"有说服力得多。
@@ -207,7 +208,7 @@ def run_backtest(
              "skipped_small_adjust": 0, "sell_capped_by_volume": 0,
              "buy_blocked_suspended": 0, "buy_blocked_limit_up": 0,
              "buy_capped_by_volume": 0, "buy_capped_by_cash": 0,
-             "delisted_liquidations": 0}
+             "delisted_liquidations": 0, "div_adjustments": 0}
     # 持仓"断行情"计数：超过 delist_days 个交易日没有收盘价 → 视为退市，强制清算
     missing_days: dict[str, int] = {}
     last_px: dict[str, float] = {}
@@ -234,6 +235,17 @@ def run_backtest(
         room_ok = (up_ex.rolling(5, min_periods=1).max().le(0.052)
                    & dn_ex.rolling(5, min_periods=1).min().ge(-0.052))
         st_frame = st_frame & room_ok.reindex(index=st_frame.index).fillna(False)
+    # 除权除息比率：adj_factor 变大 = 当天分红/送转，真实价会人为下跌。
+    # 用真实价成交的引擎必须在这一天把股数补回来，否则每一笔分红都被记成亏损，
+    # 高送转（10 转 6）会被记成单日腰斩、还会触发假的跌停判断。
+    adj_raw = panel.get("adj_factor")
+    if adj_raw is not None and len(adj_raw):
+        adj_cols = adj_raw.reindex(columns=symbols).astype(float)
+        div_ratio = (adj_cols / adj_cols.shift(1)).where(lambda x: (x - 1).abs() > 1e-4)
+    else:
+        div_ratio = pd.DataFrame(index=calendar, columns=symbols, dtype=float)
+    div_events = 0
+
     st_days = int(st_frame.to_numpy().sum()) if len(st_frame) else 0
     default_pct = {s_: limit_pct_of(s_) for s_ in symbols}
     for s_ in close_px.columns:
@@ -250,10 +262,21 @@ def run_backtest(
         amt = amount.loc[d]
         pc = prev_close.loc[d]
 
+        # 先补除权（用昨天的收盘价与今天的因子算，不依赖当日开盘是否有效）
+        if d in div_ratio.index and positions:
+            row_div = div_ratio.loc[d].dropna()
+            for s_ in list(row_div.index):
+                r = float(row_div[s_])
+                if s_ in positions and math.isfinite(r) and r > 0:
+                    positions[s_] = positions[s_] * r
+                    div_events += 1
+
         if d in schedule:
             last_target = schedule[d]
+            need_rebalance = True
 
-        if last_target is not None:
+        if last_target is not None and need_rebalance:
+            before_fills = dict(fills)
             # 开盘估值用"最后有效价"，停牌股不会让总资产瞬间缩水
             equity_open = cash
             for s, sh in positions.items():
@@ -310,7 +333,7 @@ def run_backtest(
                     positions.pop(s, None)
                     cost_basis.pop(s, None)
                 trades.append({"date": d.strftime("%Y-%m-%d"), "symbol": s, "side": "sell",
-                               "shares": int(shares), "price": round(ep, 3),
+                               "shares": round(float(shares), 2), "price": round(ep, 3),
                                "amount": round(gross, 2), "fee": round(fee, 2)})
 
             # ---------- 再买（按缺口大小排序）----------
@@ -372,8 +395,19 @@ def run_backtest(
                 positions[s] = old_sh + shares
                 cost_basis[s] = (old_cost + gross) / positions[s]
                 trades.append({"date": d.strftime("%Y-%m-%d"), "symbol": s, "side": "buy",
-                               "shares": int(shares), "price": round(ep, 3),
+                               "shares": round(float(shares), 2), "price": round(ep, 3),
                                "amount": round(gross, 2), "fee": round(fee, 2)})
+
+            # 只在信号日调仓，且只补没做完的部分：
+            # 信号日一次做不完（涨跌停/停牌/现金不足）→ 明天接着试；
+            # 做完了就不再动。以前是"只要 last_target 存在就每天对齐权重"，
+            # 于是月度策略被偷换成"每月定目标 + 每天再平衡"，换手虚增十几倍，
+            # 也让"买入持有"这种策略无法表达。
+            need_rebalance = any(
+                fills[k] != before_fills.get(k, 0)
+                for k in ("sell_blocked_suspended", "sell_blocked_limit_down",
+                          "buy_blocked_suspended", "buy_blocked_limit_up", "buy_capped_by_cash")
+            )
 
         # ---------- 断行情的持仓：冻结在最后一个价格上等于假装它没跌 ----------
         for s in list(positions.keys()):
@@ -395,7 +429,7 @@ def run_backtest(
                     delisted_value += gross
                     missing_days.pop(s, None)
                     trades.append({"date": d.strftime("%Y-%m-%d"), "symbol": s, "side": "sell",
-                                   "shares": int(sh), "price": round(px, 3),
+                                   "shares": round(float(sh), 2), "price": round(px, 3),
                                    "amount": round(gross, 2), "fee": round(fee, 2),
                                    "note": "退市/断行情清算（按最后有效价）"})
             else:
@@ -451,7 +485,7 @@ def run_backtest(
     for s, sh in positions.items():
         px = last_row.get(s)
         px = float(px) if px is not None and pd.notna(px) else 0.0
-        pos_rows.append({"symbol": s, "shares": int(sh), "price": round(px, 2),
+        pos_rows.append({"symbol": s, "shares": round(float(sh), 2), "price": round(px, 2),
                          "value": round(sh * px, 2),
                          "weight": round(sh * px / last["equity"], 4) if last["equity"] else 0})
 
@@ -463,5 +497,6 @@ def run_backtest(
                "start": start, "end": end, "symbols": len(symbols),
                "forced_exits": forced_exits,
                "delisted_liquidations": fills["delisted_liquidations"],
-               "delisted_value": round(delisted_value, 2)},
+               "delisted_value": round(delisted_value, 2),
+               "div_adjustments": div_events},
     )

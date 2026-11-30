@@ -20,7 +20,10 @@ def _panel(n=250, k=10, seed=11):
     px = 10 * np.cumprod(1 + rng.normal(0.0004, 0.012, size=(n, k)), axis=0)
     df = pd.DataFrame(px, index=idx, columns=cols)
     vol = pd.DataFrame(1e6, index=idx, columns=cols)     # 成交量要给的足够大，否则会被成交量约束卡死
-    out = {f: df.copy() for f in ["open", "high", "low", "close", "close_adj", "adj_factor"]}
+    out = {f: df.copy() for f in ["open", "high", "low", "close", "close_adj"]}
+    # adj_factor 是"后复权因子"，不是价格：合成数据里没分红，就应该是 1。
+    # 以前这里误填成价格序列，等于每天都有 1.2% 的"除权"，引擎的分红复投逻辑会被整段打乱。
+    out["adj_factor"] = pd.DataFrame(1.0, index=df.index, columns=df.columns)
     out["volume"] = vol.copy()
     out["amount"] = (df * vol).copy()
     return out

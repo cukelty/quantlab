@@ -5,4 +5,4 @@ ENGINE_VERSION：引擎语义版本。任何会改变回测结果的改动（撮
 """
 
 # 规则或指标口径一变就必须改它 —— run_id 里含这个值，否则缓存会拿旧口径的结果冒充新口径
-ENGINE_VERSION = "1.3.0"
+ENGINE_VERSION = "1.5.0"

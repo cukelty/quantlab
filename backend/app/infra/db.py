@@ -212,6 +212,10 @@ def _migrate(conn: sqlite3.Connection) -> None:
     cols = {r["name"] for r in conn.execute("PRAGMA table_info(runs)").fetchall()}
     if "engine_version" not in cols:
         conn.execute("ALTER TABLE runs ADD COLUMN engine_version TEXT")
+    # 派生回测（成本敏感度、容量测算）不该混进实验列表，否则一次敏感度分析
+    # 就往列表里塞 4 条看不出关系的记录。
+    if "purpose" not in cols:
+        conn.execute("ALTER TABLE runs ADD COLUMN purpose TEXT")
     sym_cols = {r["name"] for r in conn.execute("PRAGMA table_info(symbols)").fetchall()}
     if "delisted_date" not in sym_cols:
         conn.execute("ALTER TABLE symbols ADD COLUMN delisted_date TEXT")

@@ -51,6 +51,9 @@ def compute_metrics(eq: pd.Series, bench: pd.Series, turnover_value: float,
     bench_ret = bench.pct_change().dropna()
     bench_total = float(bench.iloc[-1] / bench.iloc[0] - 1)
     bench_cagr = _annualized_return(bench)
+    bench_vol = float(bench_ret.std() * np.sqrt(TRADING_DAYS)) if len(bench_ret) > 1 else 0.0
+    bench_sharpe = bench_cagr / bench_vol if bench_vol > 0 else 0.0
+    bench_mdd, _ = _max_drawdown(bench) if len(bench) > 1 else (0.0, 0)
     excess = ann_ret - bench_cagr
     # 超额收益的波动（简化信息比率）。
     # 只在策略与基准都有数据的日期上比 —— 以前缺的日期按 0 补，等于把"没基准"当成
@@ -86,6 +89,9 @@ def compute_metrics(eq: pd.Series, bench: pd.Series, turnover_value: float,
         "win_rate_daily": round(float((ret > 0).mean()), 4),
         "benchmark_return": round(bench_total, 4),
         "benchmark_cagr": round(bench_cagr, 4),
+        "benchmark_vol": round(bench_vol, 4),
+        "benchmark_sharpe": round(float(bench_sharpe), 3),
+        "benchmark_mdd": round(float(bench_mdd), 4),
         "excess_cagr": round(excess, 4),
         "information_ratio": round(ir, 3),
         # 基准覆盖不到 95% 的交易日就别信超额：缺的那几天等于没有对比

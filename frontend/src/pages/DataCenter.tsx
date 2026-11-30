@@ -54,7 +54,7 @@ export default function DataCenter() {
         message.success(`更新完成：${r.updated} 只成功，${r.failed} 只失败（数据源 ${r.provider}）`)
         if (r.fallback) message.warning('真实数据源不可用，已降级为合成演示数据')
       } else {
-        message.error(`更新失败：${(t.error || '').slice(0, 200)}`)
+        message.error(`更新失败：${(t.error || '').split('\n')[0].slice(0, 160)}`)
       }
       await load()
     } catch (e: any) {
