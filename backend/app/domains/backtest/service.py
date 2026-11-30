@@ -118,6 +118,10 @@ def _load_data(symbols: list[str], start: str, end: str,
     missing = [s for s in symbols if s not in with_bars]
     keep = [s for s in symbols if s in with_bars]
     bias = _universe_bias(missing, start, end)
+    # 成分口径必须声明：指数成分存的是"拍快照那一天"的名单，却要回溯到 start。
+    # 期间新纳入的票在它们进池之前也被当成候选，这是幸存者偏差里最难量化的一块，
+    # 只能显式标记（docs/09 已列为"已声明的已知限制"，不做伪成分重建）。
+    bias.update(_snapshot_flag(universe, start))
     if blocked or warns:
         bias["quality"] = {
             "blocked": blocked[:20], "blocked_n": len(blocked),
@@ -125,11 +129,72 @@ def _load_data(symbols: list[str], start: str, end: str,
             "note": (f"{len(blocked)} 只因数据体检不通过被排除" if blocked else "")
                     + (f"；{len(warns)} 只带告警放行（缺口/零成交等）" if warns else ""),
         }
+    # ST 口径是近似的：名称表是"抓取当时的简称"，不是 PIT（docs/09 第 3 条已决定不追历史）。
+    # 池里确实含 ST 时才提示，别让人以为 5% 涨跌停是精确的。
+    try:
+        from app.domains.market.names import is_st_name, name_frame
+        nf = name_frame(pd.DatetimeIndex([pd.Timestamp(end)]), keep)
+        st_hit = [c for c in nf.columns if is_st_name(nf[c].iloc[0])] if not nf.empty else []
+    except Exception:
+        st_hit = []
+    if st_hit:
+        q = bias.setdefault("quality", {"blocked": [], "blocked_n": 0,
+                                        "warn_n": 0, "warn_examples": [], "note": ""})
+        q["st_hint"] = (f"池内有 {len(st_hit)} 只当前简称带 ST（如 {', '.join(st_hit[:3])}）；"
+                        f"5% 涨跌停是近似口径：简称取自抓取当时，非历史 PIT")
+
     if missing and len(missing) / total > 0.2:
         logger.warning("池「%s」缺 %d/%d 只行情（%s…），本次只用有数据的 %d 只；"
                        "缺得多会让结论偏向「活到今天的股票」",
                        universe or "custom", len(missing), total, ",".join(missing[:5]), len(keep))
     return {k: v[keep] for k, v in panel.items()}, keep, bias
+
+
+_UNIVERSE_ALIAS = {"hs300": "index:000300", "zz500": "index:000905", "zz1000": "index:000852"}
+
+
+def _snapshot_flag(universe: str, start: str) -> dict:
+    """这个池的成分是历史 PIT，还是"今天拍的快照"？后者要明说。"""
+    key = _UNIVERSE_ALIAS.get(universe, universe)
+    if not universe or not key.startswith("index:"):
+        return {}
+    try:
+        with get_db() as db:
+            row = db.execute(
+                """SELECT COUNT(*) n,
+                          SUM(CASE WHEN end_date IS NOT NULL THEN 1 ELSE 0 END) hist,
+                          MIN(start_date) mn
+                   FROM universe_members WHERE universe=?""", (key,)).fetchone()
+    except Exception:
+        return {}
+    n, hist, mn = (row["n"] or 0), (row["hist"] or 0), (row["mn"] or "")
+    if not n:
+        return {}
+    if hist:
+        return {"universe_is_current_snapshot": False,
+                "universe_note": f"成分取自 universe_members（{n} 条，含历史区间）"}
+    return {"universe_is_current_snapshot": True,
+            "universe_note": (f"成分是 {mn} 的单日快照（{n} 只），按今天的名单回溯到 {start}；"
+                              f"期间新纳入的成分在进池前也被当成候选，结论偏乐观")}
+
+
+def holdout_info(start: str, end: str) -> dict:
+    """留出集护栏：最后这段区间一旦被回测用过，就不再是干净的样本外。
+
+    不拦你跑（研究要自由），但结果里会写清楚"这一段已经被看过"，
+    评可信度时也会扣分 —— 否则"最后一年的表现"迟早变成第二个调参目标。
+    """
+    h = settings.holdout_start
+    if not h or str(end) < h:
+        return {"start": h, "used": False, "contaminated": False, "days": 0}
+    lo = max(str(start), h)
+    days = 0
+    try:
+        days = int(len(pd.bdate_range(lo, str(end))))
+    except Exception:  # noqa: BLE001
+        days = 0
+    return {"start": h, "used": True, "contaminated": True, "days": days,
+            "note": f"本区间包含留出集 {lo}~{end}（{days} 个交易日），这段之后不再干净"}
 
 
 def _universe_bias(missing: list[str], start: str, end: str) -> dict:
@@ -283,6 +348,7 @@ def run_backtest_task(ctx: TaskContext, payload: dict) -> dict:
         "data_bias": bias,
         # 哪个撮合引擎、用了哪些规则，必须写在结果里 ——
         # 向量引擎不判涨跌停/整手/停牌，和逐日引擎不是同一套规则
+        "holdout": holdout_info(start, end),
         "engine_rules": ({"limit_up_down": True, "lot_size": True, "suspension": True,
                           "st_limit": True, "note": "逐日逐单撮合，A 股规则完整"}
                          if engine != "vector" else
@@ -298,8 +364,12 @@ def run_backtest_task(ctx: TaskContext, payload: dict) -> dict:
         "positions": result.positions,
         "stats": result.stats,
     }
-    (out_dir / "result.json").write_text(json.dumps(payload_out, ensure_ascii=False), encoding="utf-8")
+    # 评级必须在落盘之前算 —— 否则接口读回来的 result.json 里没有它，
+    # 详情页的检查表永远是空的（这个顺序踩过一次坑）。
+    from app.domains.backtest.credibility import credibility
 
+    payload_out["credibility"] = credibility(result.metrics, payload_out)
+    (out_dir / "result.json").write_text(json.dumps(payload_out, ensure_ascii=False), encoding="utf-8")
     with get_db() as db:
         db.execute(
             "UPDATE runs SET status='success', metrics=?, result_path=?, finished_at=? WHERE id=?",
@@ -391,7 +461,13 @@ def run_sweep_task(ctx: TaskContext, payload: dict) -> dict:
             kurt_excess=float(ok_rows[0].get("daily_kurt_excess") or 0.0),
             trial_sharpe_std_ann=spread,
         )
+    from app.domains.backtest.credibility import credibility as _cred
+
+    bench_mode = payload.get("benchmark") or "ew_bh"
+    cred = _cred({**(ok_rows[0] if ok_rows else {}), "benchmark_mode": bench_mode},
+                 {}, extra={"significance": sig}) if sig else None
     return {"rows": rows, "keys": keys, "base_params": base,
+            "credibility": cred,
             "significance": sig, "n_trials": n_trials,
             "best": ({"params": best["params"], "sharpe": best["sharpe"],
                       "run_id": best.get("run_id")} if best else None)}
@@ -446,6 +522,13 @@ def list_runs(limit: int = 50, strategy_id: str | None = None) -> list[dict]:
                 except json.JSONDecodeError:
                     pass
         out.append(d)
+    # 列表页也要能看到"这条结论能不能信"：只用 metrics 侧信息，结果文件按需读
+    from app.domains.backtest.credibility import credibility
+
+    for d in out:
+        meta = d.get("metrics") or {}
+        if isinstance(meta, dict) and meta:
+            d["credibility"] = credibility(meta, {"holdout": holdout_info(d.get("start_date") or "", d.get("end_date") or "")})
     return out
 
 
@@ -486,39 +569,94 @@ def delete_run(run_id: str) -> bool:
 
 # ---------------------------------------------------------------- 成本敏感性
 
-def cost_sensitivity(run_id: str) -> dict:
-    """同一次回测在 1×/2×/3× 成本下重跑，回答"成本翻倍策略还活着吗"。"""
+# 费用敏感度：哪些成本项跟着倍数缩放（费率类都算，定额的 commission_min 不缩放）
+COST_RATE_FIELDS = ("commission_rate", "stamp_duty_rate", "transfer_fee_rate",
+                    "slippage_bps", "impact_coef_bps")
+
+
+def scale_cost(base: dict | None, mult: float) -> dict:
+    from app.domains.backtest.rules import CostConfig
+
+    cfg = {**CostConfig.from_settings().to_dict(), **(base or {})}
+    out = dict(cfg)
+    for f in COST_RATE_FIELDS:
+        if out.get(f) is not None:
+            out[f] = float(out[f]) * mult
+    return out
+
+
+def cost_sensitivity(run_id: str, multiples: tuple[float, ...] = (1, 2, 3, 5)) -> dict:
+    """同一次回测在 1×/2×/3×/5× 成本下重跑，回答"成本翻倍策略还活着吗"。
+
+    为什么这条比夏普更重要：换手高的策略，结论往往由费用假设决定而不是由 alpha 决定。
+    费率翻倍后超额归零的位置（breakeven），才是这个策略真实能承受的摩擦上限。
+    """
     d = get_run(run_id)
     if not d:
         raise ValueError("回测不存在")
     base_cost = d.get("cost_config") or {}
     bench = (d.get("result") or {}).get("benchmark", "ew_bh")
+    cash = float(base_cost.get("initial_cash") or settings.initial_cash)
+    years = max(((date.fromisoformat(d["end_date"]) - date.fromisoformat(d["start_date"])).days
+                 / 365.0), 1e-9)
+
     rows = []
-    for mult in (1.0, 2.0, 3.0):
-        cost = dict(base_cost)
-        cost["commission_rate"] = float(base_cost.get("commission_rate", 0.00025)) * mult
-        cost["slippage_bps"] = float(base_cost.get("slippage_bps", 5)) * mult
-        cost["stamp_duty_rate"] = float(base_cost.get("stamp_duty_rate", 0.001)) * mult
+    for mult in multiples:
         try:
             res = run_backtest_task(
                 TaskContext(task_id=f"cost-{run_id}-{mult}", payload={}),
                 {"strategy_id": d["strategy_id"], "params": d.get("params") or {},
                  "universe": d.get("universe"), "start": d["start_date"], "end": d["end_date"],
-                 "cost": cost, "benchmark": bench},
+                 "cost": scale_cost(base_cost, mult), "benchmark": bench,
+                 # 成本结论要看同一口径：原结果用哪个引擎，这里就用哪个
+                 "engine": (d.get("result") or {}).get("engine") or "auto"},
             )
             m = res.get("metrics") or {}
-            rows.append({"cost_multiple": mult, "run_id": res["run_id"],
-                         "annual_return": m.get("annual_return"),
-                         "sharpe": m.get("sharpe"),
-                         "excess_cagr": m.get("excess_cagr")})
+            fees = float(m.get("total_fees") or 0.0)
+            rows.append({
+                "cost_multiple": mult, "run_id": res["run_id"],
+                "annual_return": m.get("annual_return"),
+                "sharpe": m.get("sharpe"),
+                "excess_cagr": m.get("excess_cagr"),
+                "total_fees": round(fees, 0),
+                # 费用吃掉本金的百分比，以及折算成年化的拖累
+                "fee_pct_of_capital": round(100 * fees / cash, 2),
+                "fee_drag_annual": round(fees / cash / years, 4),
+                "turnover": m.get("annual_turnover"),
+            })
         except Exception as exc:  # noqa: BLE001
             rows.append({"cost_multiple": mult, "error": str(exc)[:200]})
-    d1 = next((r.get("annual_return") for r in rows if r["cost_multiple"] == 1.0), None)
-    d2 = next((r.get("annual_return") for r in rows if r["cost_multiple"] == 2.0), None)
-    decay = None
-    if d1 is not None and d2 is not None and abs(d1) > 1e-9:
-        decay = round((d2 - d1) / abs(d1), 4)
-    return {"rows": rows, "return_decay_1x_to_2x": decay}
+
+    ok = [r for r in rows if r.get("excess_cagr") is not None]
+    breakeven = None
+    for prev, cur in zip(ok, ok[1:]):
+        if prev["excess_cagr"] > 0 >= cur["excess_cagr"]:
+            span = prev["excess_cagr"] - cur["excess_cagr"]
+            breakeven = round(prev["cost_multiple"] +
+                              (prev["excess_cagr"] / span) * (cur["cost_multiple"] - prev["cost_multiple"]), 2)
+            break
+    if breakeven is None and ok and ok[-1]["excess_cagr"] > 0:
+        breakeven = ">%g" % ok[-1]["cost_multiple"]
+    if breakeven is None and ok and ok[0]["excess_cagr"] <= 0:
+        breakeven = "<1"
+
+    base_ex = ok[0]["excess_cagr"] if ok else None
+    last_ex = ok[-1]["excess_cagr"] if ok else None
+    if base_ex is None:
+        verdict = "重跑失败，无法判断"
+    elif base_ex <= 0:
+        verdict = "基准成本下就没有超额，成本敏感度不用看 —— 策略本身不成立"
+    elif isinstance(breakeven, float) and breakeven < 3:
+        verdict = f"只撑到约 {breakeven}× 成本：靠高换手赚的钱，实盘摩擦一上来就没了"
+    elif isinstance(breakeven, float):
+        verdict = f"能撑到约 {breakeven}× 成本，对摩擦有一定耐受"
+    else:
+        verdict = f"{ok[-1]['cost_multiple']:g}× 成本下超额仍为正，费用不是主要风险"
+
+    return {"rows": rows, "breakeven_multiple": breakeven,
+            "excess_at_base": base_ex, "excess_at_max": last_ex,
+            "verdict": verdict,
+            "note": "成本倍数同时缩放佣金率、印花税、过户费、滑点和冲击成本；最低佣金 5 元不缩放"}
 
 # --------------------------------------------------------------------------
 # Walk-forward / 样本内外
@@ -578,6 +716,7 @@ def run_walkforward_task(ctx: TaskContext, payload: dict) -> dict:
                                bench_index=bench_index)
         out["mode"] = "holdout"
         out["data_bias"] = bias
+        out["holdout"] = holdout_info(start, end)
         return out
 
     windows = wf.build_windows(start, end,
@@ -590,6 +729,18 @@ def run_walkforward_task(ctx: TaskContext, payload: dict) -> dict:
     out["mode"] = "walkforward"
     out["grid_keys"] = keys
     out["base_params"] = base
+    out["data_bias"] = bias
+    out["holdout"] = holdout_info(start, end)
+    # 滚动验证本身就是最强的可信度证据：保留率 + PBO 直接进评级
+    from app.domains.backtest.credibility import credibility as _cred
+
+    out["credibility"] = _cred(
+        {"periods": len(out.get("oos_curve") or []) * 1},
+        {"data_bias": bias, "holdout": out["holdout"],
+         "engine_rules": {"limit_up_down": True}},
+        extra={"retention": out["summary"].get("retention"),
+               "pbo": out["summary"].get("pbo")},
+    )
     ctx.report(96, "汇总 ...")
     return out
 

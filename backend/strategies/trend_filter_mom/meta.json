@@ -1,0 +1,21 @@
+{
+  "id": "trend_filter_mom",
+  "name": "趋势过滤动量",
+  "description": "池子等权净值在长期均线上方时才持有动量最强的一批，跌破均线就整体空仓。用择时把 2018、2022 这类系统性下跌段躲掉，代价是错过一部分反弹。",
+  "market": "cn",
+  "freq": "1d",
+  "author": "system",
+  "tags": ["template", "timing"],
+  "params_schema": {
+    "type": "object",
+    "properties": {
+      "lookback": {"type": "integer", "title": "动量回看（日）", "default": 60, "minimum": 10, "maximum": 250},
+      "top_n": {"type": "integer", "title": "持仓只数", "default": 10, "minimum": 1, "maximum": 50},
+      "ma_window": {"type": "integer", "title": "择时均线（日）", "default": 60, "minimum": 10, "maximum": 250},
+      "rebalance": {"type": "string", "title": "调仓频率", "default": "weekly", "enum": ["daily", "weekly", "monthly"]}
+    },
+    "required": ["lookback", "top_n", "ma_window", "rebalance"]
+  },
+  "created_at": "2026-12-01T10:00:00",
+  "updated_at": "2026-12-01T10:00:00"
+}

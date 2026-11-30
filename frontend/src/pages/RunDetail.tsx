@@ -1,5 +1,5 @@
 import { ArrowLeftOutlined, DeleteOutlined, DownloadOutlined, LinkOutlined } from '@ant-design/icons'
-import { Button, Card, Col, Descriptions, Input, Modal, Popconfirm, Row, Space, Table, Tabs, Tag, message } from 'antd'
+import { Alert, Button, Card, Col, Descriptions, Input, Modal, Popconfirm, Row, Space, Table, Tabs, Tag, message } from 'antd'
 import { useEffect, useMemo, useState } from 'react'
 import { Link, useNavigate, useParams } from 'react-router-dom'
 import { api, fmtMoney, fmtNum, fmtPct } from '../api/client'
@@ -23,6 +23,7 @@ export default function RunDetail() {
   const nav = useNavigate()
   const [run, setRun] = useState<any>(null)
   const [cost, setCost] = useState<any[] | null>(null)
+  const [costVerdict, setCostVerdict] = useState<any>(null)
   const [cap, setCap] = useState<any[] | null>(null)
   const [busy, setBusy] = useState<string>('')
   const [shareOpen, setShareOpen] = useState(false)
@@ -172,6 +173,52 @@ export default function RunDetail() {
         }}>
           数据体检：{res.data_bias.quality.note}
           {res.data_bias.quality.blocked?.length ? `（已排除 ${res.data_bias.quality.blocked.slice(0, 6).join('、')}${res.data_bias.quality.blocked_n > 6 ? ' 等' : ''}）` : ''}
+          {res.data_bias.quality.st_hint ? <div style={{ marginTop: 4 }}>{res.data_bias.quality.st_hint}</div> : null}
+        </div>
+      ) : null}
+
+      {res?.data_bias?.universe_note ? (
+        <div style={{
+          margin: '0 0 12px', padding: '8px 12px', borderRadius: 6,
+          background: res.data_bias.universe_is_current_snapshot ? 'rgba(245,158,11,0.10)' : 'rgba(34,197,94,0.08)',
+          border: `1px solid ${res.data_bias.universe_is_current_snapshot ? 'rgba(245,158,11,0.35)' : 'rgba(34,197,94,0.25)'}`,
+          color: res.data_bias.universe_is_current_snapshot ? '#f59e0b' : '#86efac', fontSize: 12,
+        }}>
+          成分口径：{res.data_bias.universe_note}
+        </div>
+      ) : null}
+
+      {res?.credibility ? (
+        <div style={{
+          margin: '0 0 12px', padding: '10px 14px', borderRadius: 6,
+          background: res.credibility.grade === 'A' ? 'rgba(34,197,94,0.10)'
+            : res.credibility.grade === 'B' ? 'rgba(245,158,11,0.10)' : 'rgba(239,68,68,0.10)',
+          border: `1px solid ${res.credibility.grade === 'A' ? 'rgba(34,197,94,0.35)'
+            : res.credibility.grade === 'B' ? 'rgba(245,158,11,0.35)' : 'rgba(239,68,68,0.35)'}`,
+          fontSize: 12,
+        }}>
+          <b style={{ fontSize: 13 }}>可信度 {res.credibility.grade}</b>
+          <span style={{ color: '#93a3c2', marginLeft: 8 }}>{res.credibility.headline}</span>
+          <div style={{ marginTop: 6, color: '#93a3c2', lineHeight: 1.9 }}>
+            {(res.credibility.checks || []).map((c: any, i: number) => (
+              <div key={i}>
+                <span style={{ color: c.ok ? '#22c55e' : (c.level === 'high' ? '#f87171' : '#f59e0b') }}>
+                  {c.ok ? '✓' : '✗'}
+                </span>
+                {' '}{c.text}
+              </div>
+            ))}
+          </div>
+        </div>
+      ) : null}
+
+      {res?.holdout?.contaminated ? (
+        <div style={{
+          margin: '0 0 12px', padding: '8px 12px', borderRadius: 6,
+          background: 'rgba(245,158,11,0.10)', border: '1px solid rgba(245,158,11,0.35)',
+          color: '#f59e0b', fontSize: 12,
+        }}>
+          {res.holdout.note}——这段以后不能再当"没见过的数据"用。
         </div>
       ) : null}
 
@@ -279,6 +326,7 @@ export default function RunDetail() {
               try {
                 const r = await api.costSensitivity(run.id)
                 setCost(r.rows)
+                setCostVerdict(r)
               } catch (e: any) {
                 message.error(e.message)
               } finally {
@@ -307,6 +355,16 @@ export default function RunDetail() {
         </Space>
         <Row gutter={[16, 16]}>
           <Col xs={24} lg={12}>
+            {costVerdict && (
+              <Alert
+                style={{ marginBottom: 10 }}
+                showIcon
+                type={typeof costVerdict.breakeven_multiple === 'number' && costVerdict.breakeven_multiple >= 3 ? 'success'
+                  : (costVerdict.excess_at_base ?? 0) <= 0 ? 'error' : 'warning'}
+                message={`成本盈亏平衡点：${costVerdict.breakeven_multiple ?? '—'}×（${costVerdict.verdict}）`}
+                description={costVerdict.note}
+              />
+            )}
             {cost && (
               <Table
                 size="small"
@@ -317,7 +375,9 @@ export default function RunDetail() {
                   { title: '成本倍数', dataIndex: 'cost_multiple', render: (v) => `${v}×` },
                   { title: '年化', dataIndex: 'annual_return', render: (v: number) => <span className={v >= 0 ? 'pos' : 'neg'}>{fmtPct(v)}</span> },
                   { title: '夏普', dataIndex: 'sharpe', render: (v: number) => fmtNum(v, 2) },
-                  { title: '超额年化', dataIndex: 'excess_cagr', render: (v: number) => fmtPct(v) },
+                  { title: '超额年化', dataIndex: 'excess_cagr', render: (v: number) => <span className={(v ?? 0) >= 0 ? 'pos' : 'neg'}>{fmtPct(v)}</span> },
+                  { title: '费用/本金', dataIndex: 'fee_pct_of_capital', render: (v: number) => `${fmtNum(v, 1)}%` },
+                  { title: '年化拖累', dataIndex: 'fee_drag_annual', render: (v: number) => fmtPct(v) },
                 ]}
               />
             )}

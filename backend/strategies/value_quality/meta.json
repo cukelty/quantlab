@@ -1,0 +1,23 @@
+{
+  "id": "value_quality",
+  "name": "低估值 + 高 ROE（PB/ROE）",
+  "description": "用 PIT 财务里的每股净资产算 PB、配合 ROE 选股：PB 低且 ROE 高的组合。与「质量+成长」互补 —— 那个买贵的成长，这个买便宜的赚钱机器。财务数字只用当时已公布的。",
+  "market": "cn",
+  "freq": "1d",
+  "author": "system",
+  "tags": ["template", "factor"],
+  "fundamentals": ["bps", "roe"],
+  "params_schema": {
+    "type": "object",
+    "properties": {
+      "top_n": {"type": "integer", "title": "持仓只数", "default": 10, "minimum": 1, "maximum": 50},
+      "max_pb": {"type": "number", "title": "PB 上限", "default": 3.0, "description": "只买 PB 低于该值的标的；0 表示不限制"},
+      "min_roe": {"type": "number", "title": "ROE 下限（%）", "default": 8.0},
+      "w_value": {"type": "number", "title": "估值权重", "default": 0.6},
+      "rebalance": {"type": "string", "title": "调仓频率", "default": "monthly", "enum": ["daily", "weekly", "monthly"]}
+    },
+    "required": ["top_n", "rebalance"]
+  },
+  "created_at": "2026-12-01T10:00:00",
+  "updated_at": "2026-12-01T10:00:00"
+}

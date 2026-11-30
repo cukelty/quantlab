@@ -146,6 +146,19 @@ export default function Experiments() {
           columns={[
             { title: 'ID', dataIndex: 'id', width: 130, render: (v) => <Link className="ql-mono" to={`/backtests/${v}`}>{v}</Link> },
             { title: '策略', dataIndex: 'strategy_id' },
+            {
+              title: '可信度', width: 100,
+              render: (_, r: any) => {
+                const c = r.credibility
+                if (!c) return <span style={{ color: '#64748b' }}>—</span>
+                const color = c.grade === 'A' ? 'green' : c.grade === 'B' ? 'gold' : 'red'
+                return (
+                  <span title={[c.headline, ...(c.blockers || [])].join('\n')}>
+                    <Tag color={color}>{c.grade}</Tag>
+                  </span>
+                )
+              },
+            },
             { title: '区间', render: (_, r: any) => `${r.start_date} ~ ${r.end_date}` },
             { title: '年化', render: (_, r: any) => fmtPct(r.metrics?.annual_return) },
             { title: '夏普', render: (_, r: any) => fmtNum(r.metrics?.sharpe) },

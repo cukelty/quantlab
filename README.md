@@ -135,6 +135,15 @@ class Strategy:
 - 信号在 `t` 日产生，引擎在 `t+1` 交易日**开盘**执行，天然无未来函数
 - 参数表单由 `meta.json` 的 JSON Schema 自动渲染，加参数前端零改动
 
+内置 10 个策略：
+
+| 方向 | id |
+|---|---|
+| 动量 | `mom_20d`、`mom_60d`、`risk_adj_mom`（动量/波动）、`trend_filter_mom`（净值在 MA60 上方才持仓） |
+| 反转 / 趋势 | `reversal_5d`、`ma_cross`、`breakout_20d` |
+| 低波 / 基本面 | `low_vol`（60 日波动升序）、`value_quality`（PB 升序 + ROE 降序，PIT 财务） |
+| 基线 | `equal_weight` |
+
 细节与 ctx 全部接口见 [docs/04-strategy-spec.md](docs/04-strategy-spec.md)。
 
 ---
@@ -180,6 +189,12 @@ class Strategy:
   只用"当时已公布"的数字；策略在 `meta.json` 声明 `fundamentals: ["roe", ...]` 后可用 `ctx.data["fund_roe"]`。
   内置策略「PIT 质量+成长（财务）」是完整示例。
 
+### 成分口径（当前快照 ≠ 历史 PIT）
+
+`universe_members` 存的是拍快照那天的名单，而回测要回溯到几年前。结果里因此带
+`data_bias.universe_is_current_snapshot` 和一句人话说明；是当前快照时详情页显示黄条。
+**没有伪成分重建**——这个偏差的上界要靠对照实验量化，不靠补数据假装。
+
 ### 数据体检（回测前置门禁）
 
 `python -m app.cli audit` 逐只票检查：样本过少、重复日期、收盘缺失、OHLC 不自洽、
@@ -192,6 +207,35 @@ class Strategy:
 扫 6 组参数挑最好的那组，夏普 0.47 听着还行；扣掉"试 6 次"的运气门槛（SR0≈0.13）后
 DSR=0.83 —— 只能算边缘。参数扫描结果里直接给 `significance`，滚动验证结果里给 PBO 近似值。
 两个数字都不改回测结果，只回答一个问题：**这个夏普是不是我试出来的。**
+
+### 可信度评级（A / B / C）
+
+每次回测、每次参数扫描、每次 walk-forward，结果里都带一个 `credibility`：
+
+- **A 可以拿去决策** / **B 能看，但要打折** / **C 别当结论**
+
+它不是新算的东西，只是把散落的证据收成一张检查表：样本长度、数据完整性、基准是不是真指数、
+基准覆盖率、撮合口径是否完整（向量引擎不模拟涨跌停/整手/停牌/ST → 一票降 C）、成交阻断率、
+DSR、PBO、保留率、留出集是否被污染。一票降 C 的只有四类硬伤，其余降 B。
+
+回测列表有「可信度」列，详情页顶部是逐条 ✓/✗ 的检查表——**先看这个，再看夏普**。
+
+### 成本敏感度与盈亏平衡点
+
+`GET /api/backtest/runs/{id}/cost-sensitivity` 会把佣金/印花税/过户费/滑点/冲击成本
+按 1×/2×/3×/5× 放大重跑（最低佣金 5 元是定额，不缩放），并给出：
+
+- `fee_pct_of_capital`（费用吃掉多少本金）、`fee_drag_annual`（年化拖累）
+- `breakeven_multiple`：超额年化过零时的成本倍数
+
+实测 hs300 `trend_filter_mom`：超额 +6.01%，**breakeven 只有 2.93×**——成本翻三倍，
+"跑赢大盘 6 个点"就没了。高换手策略的价值判断，看这个数比看夏普靠谱。
+
+### 留出集（holdout）
+
+`settings.holdout_start`（默认 `2026-01-01`）之后的数据是留出集。回测照常允许跑，
+但结果会标 `holdout.contaminated = true` 并在详情页/列表/walk-forward 三处显形，
+同时扣掉可信度评级的一档。**留出集的价值在于干净，不在于禁止**——看过就留痕。
 
 ### 成交质量
 
@@ -258,8 +302,11 @@ GET  /api/strategy/{id}/versions    版本历史
 
 POST /api/backtest/run              提交回测（异步）
 POST /api/backtest/runs/{id}/share  生成只读分享链接
-GET  /api/backtest/runs/{id}        回测详情（含完整结果）
-POST /api/backtest/sweep            参数扫描（异步）
+GET  /api/backtest/runs/{id}        回测详情（含完整结果 + credibility + holdout）
+GET  /api/backtest/runs/{id}/cost-sensitivity   成本 1×/2×/3×/5× + breakeven
+GET  /api/backtest/runs/{id}/capacity           资金容量（冲击成本）
+POST /api/backtest/sweep            参数扫描（异步，含 DSR 与 credibility）
+POST /api/backtest/walkforward      滚动验证（异步，含 PBO、保留率、credibility）
 GET  /api/experiment/compare        多回测对比
 ```
 
@@ -338,7 +385,7 @@ cd backend && .venv/bin/python -m app.cli fetch --universe demo --size 30
 
 1. **因子层**：跑 IC 与分层，先确认信号有预测力（`因子实验室`）
 2. **策略层**：把因子做成策略，跑单次回测看成本和换手是否合理
-3. **稳健性**：成本 1×/2×/3×、资金 1M→50M，看结论是否还站得住（回测详情页）
+3. **稳健性**：看成本表里的 breakeven 倍数、资金 1M→50M，看结论在什么条件下崩掉（回测详情页）
 4. **样本外**：walk-forward，看保留率。保留率 < 0.5 基本等于拟合历史
 5. **纸面交易**：让它自己跑几天，看信号频率、下单手数、停牌与涨跌停的真实摩擦
 

@@ -1,0 +1,22 @@
+{
+  "id": "risk_adj_mom",
+  "name": "风险调整动量",
+  "description": "动量 ÷ 波动率（类夏普得分）选股。相对纯动量，它不会因为一只票又急又抖就重仓它 —— 在 A 股这种高波动市场里，纯动量的收益经常被单票的剧烈回撤吃掉。",
+  "market": "cn",
+  "freq": "1d",
+  "author": "system",
+  "tags": ["template", "factor"],
+  "params_schema": {
+    "type": "object",
+    "properties": {
+      "lookback": {"type": "integer", "title": "动量回看（日）", "default": 120, "minimum": 20, "maximum": 250},
+      "vol_window": {"type": "integer", "title": "波动率窗口（日）", "default": 60, "minimum": 10, "maximum": 250},
+      "top_n": {"type": "integer", "title": "持仓只数", "default": 10, "minimum": 1, "maximum": 50},
+      "rebalance": {"type": "string", "title": "调仓频率", "default": "monthly", "enum": ["daily", "weekly", "monthly"]},
+      "min_mom": {"type": "number", "title": "最小动量门槛", "default": 0.0, "description": "动量低于该值直接不买；设 0 表示只买上涨的票"}
+    },
+    "required": ["lookback", "vol_window", "top_n", "rebalance"]
+  },
+  "created_at": "2026-12-01T10:00:00",
+  "updated_at": "2026-12-01T10:00:00"
+}

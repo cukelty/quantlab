@@ -1,0 +1,21 @@
+{
+  "id": "low_vol",
+  "name": "低波动组合",
+  "description": "按过去 N 日收益波动率排序，持有波动最低的 top_n 只。低波异象：长期上看，波动最低的一批股票风险调整后收益往往优于高波动组。",
+  "market": "cn",
+  "freq": "1d",
+  "author": "system",
+  "tags": ["template", "factor"],
+  "params_schema": {
+    "type": "object",
+    "properties": {
+      "window": {"type": "integer", "title": "波动率窗口（日）", "default": 60, "minimum": 10, "maximum": 250},
+      "top_n": {"type": "integer", "title": "持仓只数", "default": 10, "minimum": 1, "maximum": 50},
+      "rebalance": {"type": "string", "title": "调仓频率", "default": "monthly", "enum": ["daily", "weekly", "monthly"]},
+      "min_days": {"type": "integer", "title": "最少有效样本天数", "default": 40, "minimum": 10, "maximum": 200}
+    },
+    "required": ["window", "top_n", "rebalance"]
+  },
+  "created_at": "2026-12-01T10:00:00",
+  "updated_at": "2026-12-01T10:00:00"
+}
