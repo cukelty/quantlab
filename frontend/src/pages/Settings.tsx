@@ -1,7 +1,20 @@
-import { ApiOutlined, GithubOutlined, InfoCircleOutlined, SyncOutlined } from '@ant-design/icons'
-import { Button, Card, Descriptions, Form, Input, Modal, Popconfirm, Select, Space, Table, Tag, Typography, message } from 'antd'
+import { ApiOutlined, GithubOutlined, IdcardOutlined, InfoCircleOutlined, LockOutlined, SyncOutlined } from '@ant-design/icons'
+import { Alert, Button, Card, Descriptions, Form, Input, Modal, Popconfirm, Select, Space, Table, Tag, Typography, message } from 'antd'
 import { useEffect, useState } from 'react'
-import { api } from '../api/client'
+import { api, auth } from '../api/client'
+
+/** 定时任务的 detail 是结构体（bars/snapshots/indexes/paper/errors），直接渲染会让整页白屏 */
+function jobSummary(d: any): string {
+  if (!d) return '—'
+  if (typeof d === 'string') return d
+  const parts: string[] = []
+  if (d.universe) parts.push(`池 ${d.universe}`)
+  if (d.bars?.updated != null) parts.push(`更新 ${d.bars.updated} 只${d.bars.failed ? `，失败 ${d.bars.failed}` : ''}`)
+  if (d.paper?.rebalanced?.length) parts.push(`模拟盘调仓 ${d.paper.rebalanced.length} 个`)
+  if (d.errors?.length) parts.push(`错误 ${d.errors.length} 条`)
+  if (d.finished_at) parts.push(`${String(d.finished_at).slice(11, 16)} 完成`)
+  return parts.join(' · ') || '—'
+}
 
 export default function Settings() {
   const [cfg, setCfg] = useState<any>(null)
@@ -11,6 +24,14 @@ export default function Settings() {
   const [users, setUsers] = useState<any[]>([])
   const [open, setOpen] = useState(false)
   const [form] = Form.useForm()
+  const [pwOpen, setPwOpen] = useState(false)
+  const [pwForm] = Form.useForm()
+  const [resetUid, setResetUid] = useState<string | null>(null)
+  const [profileForm] = Form.useForm()
+
+  useEffect(() => {
+    if (me?.authenticated) profileForm.setFieldsValue({ display_name: me.display_name })
+  }, [me, profileForm])
 
   const loadUsers = () => {
     api.me().then(setMe).catch(() => {})
@@ -32,13 +53,68 @@ export default function Settings() {
       <h2 className="page-title">设置</h2>
       <div className="page-desc">成本模型、任务参数、接口文档入口。修改默认成本请编辑 backend/app/core/config.py 或 .env。</div>
 
+      <Card
+        className="panel"
+        title={<span><IdcardOutlined /> 我的账户</span>}
+        style={{ marginBottom: 16 }}
+        extra={me?.authenticated
+          ? <Tag color="purple">{me.role === 'admin' ? '管理员' : '成员'} · {me.username}</Tag>
+          : <Tag>未登录</Tag>}
+      >
+        {me?.authenticated ? (
+          <div style={{ display: 'grid', gridTemplateColumns: '1fr 1fr', gap: 24 }}>
+            <div>
+              <div className="ql-hint" style={{ marginBottom: 8 }}>显示名（改完立刻生效，右上角同步）</div>
+              <Space.Compact style={{ width: '100%', maxWidth: 360 }}>
+                <Form form={profileForm} style={{ flex: 1 }}>
+                  <Form.Item name="display_name" noStyle>
+                    <Input placeholder={me.username} maxLength={32} />
+                  </Form.Item>
+                </Form>
+                <Button type="primary" onClick={async () => {
+                  try {
+                    const v = await profileForm.validateFields()
+                    await api.updateProfile(v.display_name || '')
+                    const m = await api.me()
+                    setMe(m)
+                    window.dispatchEvent(new Event('ql:me'))   // 让右上角同步
+                    message.success('已保存')
+                  } catch (e: any) { message.error(e.message) }
+                }}>保存</Button>
+              </Space.Compact>
+              <div className="ql-hint" style={{ marginTop: 8 }}>
+                用户名 {me.username} 不可改（改它要连带迁移策略仓库和回测归属）。
+              </div>
+            </div>
+            <div>
+              <div className="ql-hint" style={{ marginBottom: 8 }}>密码</div>
+              <Button icon={<LockOutlined />} onClick={() => { pwForm.resetFields(); setPwOpen(true) }}>
+                修改密码
+              </Button>
+              <div className="ql-hint" style={{ marginTop: 8 }}>
+                改完会话全部失效，需要用新密码重新登录。
+              </div>
+            </div>
+          </div>
+        ) : (
+          <Alert
+            type="info" showIcon
+            message="当前是免登录模式"
+            description={<span>
+              库里还没有用户，所有请求都按本地账户执行。要启用多用户（各自独立的策略仓库与回测），
+              点右上角「登录」建第一个管理员。
+            </span>}
+          />
+        )}
+      </Card>
+
       <Card className="panel" title="系统信息" style={{ marginBottom: 16 }}>
-        <Descriptions column={2} size="small" bordered items={[
+        <Descriptions column={1} size="small" bordered labelStyle={{ width: 120, whiteSpace: 'nowrap' }} contentStyle={{ wordBreak: 'break-word' }} items={[
           { key: '1', label: '应用', children: cfg?.app },
           { key: '2', label: '版本', children: <Tag color="blue">{cfg?.version}</Tag> },
           { key: '3', label: '默认标的池', children: cfg?.default_universe },
           { key: '4', label: '默认数据源', children: cfg?.default_provider },
-          { key: '5', label: '数据目录', children: <span className="ql-mono">{cfg?.data_dir}</span> },
+          { key: '5', label: '数据目录', children: <span className="ql-mono" style={{ wordBreak: 'break-all' }}>{cfg?.data_dir}</span> },
           { key: '6', label: '任务类型', children: (cfg?.task_types || []).join(' / ') },
         ]} />
       </Card>
@@ -49,13 +125,13 @@ export default function Settings() {
         style={{ marginBottom: 16 }}
         extra={<span style={{ color: '#64748b', fontSize: 12 }}>收盘后自动跑：增量行情 → 成分快照 → 纸面账户走一步</span>}
       >
-        <Descriptions column={3} size="small" bordered items={[
+        <Descriptions column={1} size="small" bordered labelStyle={{ width: 120, whiteSpace: 'nowrap' }} contentStyle={{ wordBreak: 'break-word' }} items={[
           { key: '1', label: '状态', children: jobs?.config?.enabled ? <Tag color="green">已启用</Tag> : <Tag>已关闭</Tag> },
           { key: '2', label: '触发时间', children: `${jobs?.config?.daily_time || '—'}（每天，周末跳过）` },
           { key: '3', label: '默认标的池', children: jobs?.config?.universe || '—' },
           { key: '4', label: '上次执行', children: jobs?.last?.run_date || '还没跑过' },
           { key: '5', label: '结果', children: jobs?.last?.status ? <Tag color={jobs.last.status === 'success' ? 'green' : 'red'}>{jobs.last.status}</Tag> : '—' },
-          { key: '6', label: '说明', children: <span style={{ fontSize: 12 }}>{jobs?.last?.detail || '—'}</span> },
+          { key: '6', label: '说明', children: <span style={{ fontSize: 12 }}>{jobSummary(jobs?.last?.detail)}</span> },
         ]} />
         <Space style={{ marginTop: 12 }}>
           <Button icon={<SyncOutlined />} loading={busy} onClick={async () => {
@@ -92,13 +168,22 @@ export default function Settings() {
               { title: '回测数', dataIndex: 'runs', width: 80 },
               { title: '创建时间', dataIndex: 'created_at', width: 170 },
               {
-                title: '', width: 70,
-                render: (_: any, r: any) => r.id === me?.id ? <Tag>本人</Tag> : (
-                  <Popconfirm title={`删除用户 ${r.username}？`} description="其回测记录会保留但不再可见。" onConfirm={async () => {
-                    await api.deleteUser(r.id); loadUsers(); message.success('已删除')
-                  }}>
-                    <Button size="small" type="text" danger>删除</Button>
-                  </Popconfirm>
+                title: '', width: 150,
+                render: (_: any, r: any) => (
+                  <Space size={4}>
+                    <Button size="small" type="text" onClick={() => {
+                      setResetUid(r.id)
+                      pwForm.resetFields()
+                      setPwOpen(true)
+                    }}>重置密码</Button>
+                    {r.id === me?.id ? <Tag>本人</Tag> : (
+                      <Popconfirm title={`删除用户 ${r.username}？`} description="其回测记录会保留但不再可见。" onConfirm={async () => {
+                        await api.deleteUser(r.id); loadUsers(); message.success('已删除')
+                      }}>
+                        <Button size="small" type="text" danger>删除</Button>
+                      </Popconfirm>
+                    )}
+                  </Space>
                 ),
               },
             ]}
@@ -111,7 +196,7 @@ export default function Settings() {
       ) : null}
 
       <Card className="panel" title="默认成本模型（A 股）" style={{ marginBottom: 16 }}>
-        <Descriptions column={3} size="small" bordered items={[
+        <Descriptions column={1} size="small" bordered labelStyle={{ width: 120, whiteSpace: 'nowrap' }} contentStyle={{ wordBreak: 'break-word' }} items={[
           { key: '1', label: '初始资金', children: Number(cost.initial_cash || 0).toLocaleString() },
           { key: '2', label: '佣金率', children: cost.commission_rate },
           { key: '3', label: '单笔最低佣金', children: `${cost.commission_min} 元` },
@@ -138,6 +223,50 @@ export default function Settings() {
           把回测跑通、纸面验证过再谈实盘，是成本最低的顺序。
         </Typography.Paragraph>
       </Card>
+
+      <Modal
+        title={resetUid ? '重置成员密码' : '修改我的密码'}
+        open={pwOpen}
+        onCancel={() => { setPwOpen(false); setResetUid(null) }}
+        onOk={async () => {
+          try {
+            const v = await pwForm.validateFields()
+            if (resetUid) {
+              await api.resetPassword(resetUid, v.new_password)
+              message.success('已重置，通知对方用新密码登录')
+              setPwOpen(false); setResetUid(null)
+            } else {
+              await api.changeMyPassword(v.old_password, v.new_password)
+              auth.clear()
+              message.success('密码已改，请重新登录')
+              setPwOpen(false)
+              location.href = '/login'
+            }
+          } catch (e: any) { message.error(e.message) }
+        }}
+        okText="确定"
+      >
+        <Form form={pwForm} layout="vertical">
+          {!resetUid ? (
+            <Form.Item name="old_password" label="当前密码" rules={[{ required: true, message: '请输入当前密码' }]}>
+              <Input.Password autoComplete="current-password" />
+            </Form.Item>
+          ) : null}
+          <Form.Item name="new_password" label="新密码" rules={[{ required: true, min: 6, message: '至少 6 位' }]}>
+            <Input.Password autoComplete="new-password" />
+          </Form.Item>
+          <Form.Item
+            name="confirm" label="再输一次" dependencies={['new_password']}
+            rules={[({ getFieldValue }) => ({
+              validator(_, v) {
+                return !v || v === getFieldValue('new_password') ? Promise.resolve() : Promise.reject(new Error('两次输入不一致'))
+              },
+            })]}
+          >
+            <Input.Password autoComplete="new-password" />
+          </Form.Item>
+        </Form>
+      </Modal>
 
       <Modal
         title="新建用户"

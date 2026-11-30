@@ -137,6 +137,38 @@ def list_users() -> list[dict]:
     return out
 
 
+def update_profile(uid: str, display_name: str | None = None) -> dict:
+    """改自己的显示名。空串按"清掉"处理，回退到用户名。"""
+    with get_db() as db:
+        row = db.execute("SELECT username FROM users WHERE id=?", (uid,)).fetchone()
+        if not row:
+            raise ValueError("用户不存在")
+        name = (display_name or "").strip() or row["username"]
+        db.execute("UPDATE users SET display_name=? WHERE id=?", (name, uid))
+    return get_user(uid) or {}
+
+
+def change_password(uid: str, old_password: str, new_password: str) -> None:
+    """本人改密码：必须验旧密码。
+
+    管理员走 set_password 重置；本人走这里 —— 少了旧密码校验，
+    任何拿到已登录会话的人都能直接改掉密码把号锁死。
+    """
+    if not new_password or len(new_password) < 6:
+        raise ValueError("新密码至少 6 位")
+    with get_db() as db:
+        r = db.execute("SELECT password_hash FROM users WHERE id=?", (uid,)).fetchone()
+        if not r:
+            raise ValueError("用户不存在")
+        if not verify_password(old_password or "", r["password_hash"]):
+            raise ValueError("旧密码不正确")
+        db.execute("UPDATE users SET password_hash=? WHERE id=?",
+                   (hash_password(new_password), uid))
+    # 改密码后作废所有会话（包括当前这个以外的地方登着的），让别人手里的 token 立即失效
+    with get_db() as db:
+        db.execute("DELETE FROM sessions WHERE user_id=?", (uid,))
+
+
 def set_password(uid: str, password: str) -> None:
     with get_db() as db:
         db.execute("UPDATE users SET password_hash=? WHERE id=?",

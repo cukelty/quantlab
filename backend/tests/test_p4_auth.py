@@ -139,3 +139,54 @@ def test_strategy_list_merges_private_over_shared(sandbox):
 
     ids = [m["id"] for m in strat.list_strategies()]
     assert ids.count("mom_20d") == 1                   # 不重复列
+
+
+# ---------------- 个人资料与改密码（P8 补的账户页面） ----------------
+
+def test_update_display_name_falls_back_to_username(sandbox):
+    u = auth.create_user("zhang", "secret123", "member", "小张")
+    assert auth.update_profile(u["id"], "老张")["display_name"] == "老张"
+    # 清空显示名不能留空串，回退到用户名（否则右上角会显示一片空白）
+    assert auth.update_profile(u["id"], "  ")["display_name"] == "zhang"
+
+
+def test_change_password_requires_old_password(sandbox):
+    u = auth.create_user("li", "secret123")
+    with pytest.raises(ValueError, match="旧密码"):
+        auth.change_password(u["id"], "wrong-old", "newsecret")
+    auth.change_password(u["id"], "secret123", "newsecret")
+    with pytest.raises(ValueError):                  # 旧密码已失效
+        auth.login("li", "secret123")
+    assert auth.login("li", "newsecret")["token"]
+
+
+def test_change_password_drops_existing_sessions(sandbox):
+    u = auth.create_user("wang", "secret123")
+    token = auth.login("wang", "secret123")["token"]
+    assert auth.resolve_session(token)
+    auth.change_password(u["id"], "secret123", "another123")
+    # 改完密码，别处登着的 token 必须立刻失效 —— 否则改密码防不住已经泄出去的会话
+    assert auth.resolve_session(token) is None
+
+
+def test_change_password_rejects_short_new(sandbox):
+    u = auth.create_user("zhao", "secret123")
+    with pytest.raises(ValueError, match="6"):
+        auth.change_password(u["id"], "secret123", "123")
+
+
+def test_page_and_assets_not_blocked_by_auth(sandbox):
+    """开鉴权后页面本身必须还能拿到：中间件只该拦 /api，不该拦 /settings 和 js/css。
+
+    这条是真实踩过的坑——登录后刷新任何子路由，浏览器拿到的是 401 JSON；
+    打包的 js 也被拦，整站白屏，用户以为"页面根本没有"。
+    """
+    from fastapi.testclient import TestClient
+    from app.main import app
+
+    auth.create_user("admin", "secret123", "admin")
+    with TestClient(app) as c:
+        assert c.get("/api/system/dashboard").status_code == 401     # 接口该拦
+        r = c.get("/settings")
+        assert r.status_code != 401, "SPA 路由被鉴权中间件挡了"
+        assert c.get("/assets/not-exist.js").status_code != 401, "静态资源被鉴权中间件挡了"

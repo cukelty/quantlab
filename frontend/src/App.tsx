@@ -2,10 +2,11 @@ import {
   ApiOutlined, AreaChartOutlined, DatabaseOutlined, ExperimentOutlined,
   FundOutlined, HomeOutlined, LineChartOutlined, RocketOutlined, SafetyOutlined, SettingOutlined, ThunderboltOutlined, UserOutlined,
 } from '@ant-design/icons'
-import { Dropdown, Layout, Menu, Spin, Tag } from 'antd'
+import { Button, Layout, Menu, Space, Spin, Tag, Tooltip } from 'antd'
 import { Suspense, lazy, useEffect, useState } from 'react'
 import { Link, Route, Routes, useLocation, useNavigate } from 'react-router-dom'
 import { api, auth } from './api/client'
+import ErrorBoundary from './components/ErrorBoundary'
 
 // 路由级懒加载：首屏只含框架与总览，其余页面按需拉取
 const Overview = lazy(() => import('./pages/Overview'))
@@ -41,11 +42,19 @@ export default function App() {
   const [latest, setLatest] = useState<string>('—')
   const [me, setMe] = useState<any>(null)
 
+  const reloadMe = () => { api.me().then(setMe).catch(() => {}) }
+
   useEffect(() => {
     if (loc.pathname.startsWith('/login')) return
     api.dashboard().then((d) => setLatest(d.latest_data || '无数据')).catch(() => {})
-    api.me().then(setMe).catch(() => {})
+    reloadMe()
   }, [loc.pathname])
+
+  useEffect(() => {
+    const h = () => reloadMe()
+    window.addEventListener('ql:me', h)
+    return () => window.removeEventListener('ql:me', h)
+  }, [])
 
   if (loc.pathname.startsWith('/login')) {
     return (
@@ -93,23 +102,30 @@ export default function App() {
               <ApiOutlined /> <Link to="/settings" style={{ color: 'inherit' }}>API 文档 /docs</Link>
             </Tag>
             {me?.authenticated ? (
-              <Dropdown
-                menu={{
-                  items: [{ key: 'logout', label: '退出登录' }],
-                  onClick: () => {
-                    api.logout().finally(() => { auth.clear(); location.href = '/login' })
-                  },
-                }}
-              >
-                <Tag color="purple" style={{ margin: 0, cursor: 'pointer' }}>
-                  <UserOutlined /> {me.display_name || me.username}
-                  {me.role === 'admin' ? ' · 管理员' : ''}
+              <Space size={6}>
+                {/* 点名字直接进设置页：之前藏在 hover 菜单里，用户找不到"改资料"在哪 */}
+                <Tooltip title="个人设置：改显示名、改密码">
+                  <Tag color="purple" style={{ margin: 0, cursor: 'pointer' }} onClick={() => nav('/settings')}>
+                    <UserOutlined /> {me.display_name || me.username}
+                    {me.role === 'admin' ? ' · 管理员' : ''}
+                  </Tag>
+                </Tooltip>
+                <Button size="small" type="text" onClick={() => {
+                  api.logout().finally(() => { auth.clear(); location.href = '/login' })
+                }}>退出</Button>
+              </Space>
+            ) : (
+              // 免登录模式也要有入口：不然第一次建管理员时，用户根本找不到登录页
+              <Link to="/login">
+                <Tag color="blue" style={{ margin: 0, cursor: 'pointer' }}>
+                  <UserOutlined /> 登录 / 建管理员
                 </Tag>
-              </Dropdown>
-            ) : null}
+              </Link>
+            )}
           </div>
         </Header>
         <Content className="ql-content">
+          <ErrorBoundary resetKey={loc.pathname}>
           <Suspense fallback={<div style={{ padding: 60, textAlign: 'center' }}><Spin /></div>}>
           <Routes>
             <Route path="/" element={<Overview />} />
@@ -126,6 +142,7 @@ export default function App() {
             <Route path="/login" element={<Login />} />
           </Routes>
           </Suspense>
+          </ErrorBoundary>
         </Content>
       </Layout>
     </Layout>

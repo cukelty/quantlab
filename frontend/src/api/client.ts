@@ -45,6 +45,7 @@ const get = <T = any>(p: string) => req<T>(p)
 const post = <T = any>(p: string, body?: any) => req<T>(p, { method: 'POST', body: JSON.stringify(body ?? {}) })
 const put = <T = any>(p: string, body?: any) => req<T>(p, { method: 'PUT', body: JSON.stringify(body ?? {}) })
 const del = <T = any>(p: string) => req<T>(p, { method: 'DELETE' })
+const patch = <T = any>(p: string, body?: any) => req<T>(p, { method: 'PATCH', body: JSON.stringify(body ?? {}) })
 
 export const api = {
   // 账户
@@ -55,6 +56,9 @@ export const api = {
   users: () => get('/api/auth/users'),
   createUser: (body: any) => post('/api/auth/users', body),
   resetPassword: (uid: string, password: string) => post(`/api/auth/users/${uid}/password`, { password }),
+  updateProfile: (display_name: string) => patch('/api/auth/me', { display_name }),
+  changeMyPassword: (old_password: string, new_password: string) =>
+    post('/api/auth/me/password', { old_password, new_password }),
   deleteUser: (uid: string) => del(`/api/auth/users/${uid}`),
 
   // 系统

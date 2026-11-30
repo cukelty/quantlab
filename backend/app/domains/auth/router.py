@@ -25,6 +25,15 @@ class PasswordRequest(BaseModel):
     password: str = Field(..., min_length=6)
 
 
+class ProfileRequest(BaseModel):
+    display_name: str | None = Field(None, max_length=32)
+
+
+class ChangePasswordRequest(BaseModel):
+    old_password: str
+    new_password: str = Field(..., min_length=6)
+
+
 @router.get("/status", summary="系统是否需要登录（前端启动时判断）")
 def status():
     return {"auth_required": auth.auth_required(), "users": auth.count_users()}
@@ -65,6 +74,30 @@ def me():
     if not u:
         return {"authenticated": False}
     return {"authenticated": True, **u, "auth_required": auth.auth_required()}
+
+
+@router.patch("/me", summary="修改自己的资料（显示名）")
+def update_me(body: ProfileRequest):
+    u = auth.current_user()
+    if not u:
+        raise HTTPException(401, "未登录")
+    try:
+        return {"ok": True, **auth.update_profile(u["id"], body.display_name)}
+    except ValueError as e:
+        raise HTTPException(400, str(e)) from e
+
+
+@router.post("/me/password", summary="修改自己的密码（需旧密码）")
+def change_my_password(body: ChangePasswordRequest):
+    u = auth.current_user()
+    if not u:
+        raise HTTPException(401, "未登录")
+    try:
+        auth.change_password(u["id"], body.old_password, body.new_password)
+    except ValueError as e:
+        raise HTTPException(400, str(e)) from e
+    # 会话全被清掉了，前端需要重新登录
+    return {"ok": True, "relogin": True}
 
 
 @router.get("/users", summary="用户列表（管理员）")

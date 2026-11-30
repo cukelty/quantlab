@@ -111,6 +111,11 @@ async def access_control(request: Request, call_next):
                 pass
             return await call_next(request)
 
+        # 只保护 /api：页面本身（/settings 这类 SPA 路由）和打包后的 js/css 必须能拿到，
+        # 否则一开鉴权，刷新任何子路由都变成一坨 401 JSON，整站等于打不开。
+        if not path.startswith("/api/"):
+            return await call_next(request)
+
         if auth_svc.auth_required():
             if not user:
                 return JSONResponse({"detail": "未登录或会话已过期"}, status_code=401)
