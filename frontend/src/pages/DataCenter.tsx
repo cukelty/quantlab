@@ -1,0 +1,219 @@
+import { CloudDownloadOutlined, DatabaseOutlined } from '@ant-design/icons'
+import {
+  Button, Card, Col, DatePicker, Drawer, Form, InputNumber, Progress, Row, Select,
+  Space, Table, Tag, Tooltip, message,
+} from 'antd'
+import dayjs from 'dayjs'
+import { useEffect, useState } from 'react'
+import { api, waitTask } from '../api/client'
+import Chart from '../components/Chart'
+import StatCard from '../components/StatCard'
+
+export default function DataCenter() {
+  const [overview, setOverview] = useState<any>({ coverage: {}, datasets: [] })
+  const [providers, setProviders] = useState<any[]>([])
+  const [task, setTask] = useState<any>(null)
+  const [running, setRunning] = useState(false)
+  const [form] = Form.useForm()
+  const [drawer, setDrawer] = useState<{ open: boolean; symbol?: string }>({ open: false })
+  const [bars, setBars] = useState<any[]>([])
+  const [barsLoading, setBarsLoading] = useState(false)
+
+  const load = async () => {
+    const [o, p] = await Promise.all([api.marketOverview(), api.providers()])
+    setOverview(o)
+    setProviders(p)
+  }
+
+  useEffect(() => {
+    load()
+  }, [])
+
+  const startUpdate = async () => {
+    const v = await form.validateFields()
+    setRunning(true)
+    try {
+      const { task_id } = await api.updateData({
+        universe: v.universe,
+        provider: v.provider,
+        start: v.start.format('YYYY-MM-DD'),
+        sample_size: v.size,
+      })
+      const t = await waitTask(task_id, (tk) => setTask(tk))
+      setTask(t)
+      if (t.status === 'success') {
+        const r = t.result || {}
+        message.success(`更新完成：${r.updated} 只成功，${r.failed} 只失败（数据源 ${r.provider}）`)
+        if (r.fallback) message.warning('真实数据源不可用，已降级为合成演示数据')
+      } else {
+        message.error(`更新失败：${(t.error || '').slice(0, 200)}`)
+      }
+      await load()
+    } catch (e: any) {
+      message.error(e.message)
+    } finally {
+      setRunning(false)
+    }
+  }
+
+  const openBars = async (symbol: string) => {
+    setDrawer({ open: true, symbol })
+    setBarsLoading(true)
+    try {
+      setBars(await api.bars(symbol))
+    } finally {
+      setBarsLoading(false)
+    }
+  }
+
+  const cov = overview.coverage || {}
+
+  const klineOption = {
+    backgroundColor: 'transparent',
+    animation: false,
+    tooltip: { trigger: 'axis', axisPointer: { type: 'cross' } },
+    grid: [
+      { left: 56, right: 16, top: 20, height: '58%' },
+      { left: 56, right: 16, top: '74%', height: '16%' },
+    ],
+    xAxis: [
+      { type: 'category', data: bars.map((b) => b.date), boundaryGap: true, axisLine: { lineStyle: { color: '#22314d' } } },
+      { type: 'category', gridIndex: 1, data: bars.map((b) => b.date), axisLabel: { show: false } },
+    ],
+    yAxis: [
+      { scale: true, splitLine: { lineStyle: { color: '#131d33' } } },
+      { gridIndex: 1, scale: true, splitNumber: 2, axisLabel: { show: false }, splitLine: { show: false } },
+    ],
+    dataZoom: [{ type: 'inside', xAxisIndex: [0, 1], start: 55, end: 100 }],
+    series: [
+      {
+        name: 'K线', type: 'candlestick',
+        data: bars.map((b) => [b.open, b.close, b.low, b.high]),
+        itemStyle: { color: '#ef4444', color0: '#22c55e', borderColor: '#ef4444', borderColor0: '#22c55e' },
+      },
+      {
+        name: '成交量', type: 'bar', xAxisIndex: 1, yAxisIndex: 1,
+        data: bars.map((b) => b.volume),
+        itemStyle: { color: '#3b82f6' },
+      },
+    ],
+  }
+
+  return (
+    <div>
+      <h2 className="page-title">数据中心</h2>
+      <div className="page-desc">免费数据源接入 · 增量落地 · 质量分级。数据存本地 Parquet，DuckDB 查询。</div>
+
+      <Row gutter={[16, 16]}>
+        <Col xs={12} md={6}>
+          <StatCard title="标的数量" value={cov.symbols ?? 0} suffix="只" icon={<DatabaseOutlined style={{ color: '#3b82f6' }} />} />
+        </Col>
+        <Col xs={12} md={6}>
+          <StatCard title="日线条数" value={(cov.rows ?? 0).toLocaleString()} hint={`占用 ${cov.total_mb ?? 0} MB`} />
+        </Col>
+        <Col xs={12} md={6}>
+          <StatCard title="起始日期" value={cov.start || '—'} />
+        </Col>
+        <Col xs={12} md={6}>
+          <StatCard title="最新日期" value={cov.end || '—'} color="#22c55e" />
+        </Col>
+      </Row>
+
+      <Row gutter={[16, 16]} style={{ marginTop: 16 }}>
+        <Col xs={24} lg={9}>
+          <Card className="panel" title="更新行情数据">
+            <Form form={form} layout="vertical" initialValues={{ universe: 'demo', provider: 'akshare', start: dayjs('2019-01-01'), size: 30 }}>
+              <Form.Item name="universe" label="标的池">
+                <Select options={[
+                  { value: 'demo', label: '内置样例池（30 只龙头）' },
+                  { value: 'hs300', label: '沪深 300 成分（需联网）' },
+                ]} />
+              </Form.Item>
+              <Form.Item name="provider" label="数据源" tooltip="auto 会依次尝试可用源，都不可用时降级为合成数据">
+                <Select options={providers.map((p) => ({
+                  value: p.name,
+                  label: `${p.name} ${p.available ? '· 可用' : '· 不可用'}`,
+                  disabled: !p.available && p.name !== 'synthetic',
+                }))} />
+              </Form.Item>
+              <Row gutter={12}>
+                <Col span={13}>
+                  <Form.Item name="start" label="起始日期"><DatePicker style={{ width: '100%' }} /></Form.Item>
+                </Col>
+                <Col span={11}>
+                  <Form.Item name="size" label="取样数量"><InputNumber min={1} max={300} style={{ width: '100%' }} /></Form.Item>
+                </Col>
+              </Row>
+              <Button type="primary" block icon={<CloudDownloadOutlined />} loading={running} onClick={startUpdate}>
+                {running ? '更新中…' : '开始更新'}
+              </Button>
+            </Form>
+
+            {(task || running) && (
+              <div style={{ marginTop: 16 }}>
+                <Progress percent={Math.round(task?.progress || 0)} size="small"
+                          status={task?.status === 'failed' ? 'exception' : task?.status === 'success' ? 'success' : 'active'} />
+                <div style={{ color: '#64748b', fontSize: 12, marginTop: 4 }}>{task?.message || '排队中…'}</div>
+              </div>
+            )}
+          </Card>
+        </Col>
+
+        <Col xs={24} lg={15}>
+          <Card className="panel" title="已落地数据" extra={<span style={{ color: '#64748b', fontSize: 12 }}>点击行查看 K 线</span>}>
+            <Table
+              size="small"
+              rowKey="symbol"
+              dataSource={overview.datasets || []}
+              pagination={{ pageSize: 10, size: 'small' }}
+              onRow={(r: any) => ({ onClick: () => openBars(r.symbol), style: { cursor: 'pointer' } })}
+              columns={[
+                { title: '代码', dataIndex: 'symbol', width: 92, render: (v) => <span className="ql-mono">{v}</span> },
+                { title: '区间', render: (_, r: any) => `${r.start_date} ~ ${r.end_date}` },
+                { title: '行数', dataIndex: 'rows', width: 80 },
+                { title: '源', dataIndex: 'source', width: 90 },
+                {
+                  title: '质量', dataIndex: 'quality', width: 80,
+                  render: (q) => <Tag color={q === 'ok' ? 'green' : q === 'warn' ? 'gold' : 'red'}>{q}</Tag>,
+                },
+              ]}
+            />
+          </Card>
+        </Col>
+      </Row>
+
+      <Drawer
+        open={drawer.open}
+        onClose={() => setDrawer({ open: false })}
+        width={880}
+        title={<span>K 线 <span className="ql-mono" style={{ color: '#7f90b0' }}>{drawer.symbol}</span></span>}
+      >
+        {barsLoading ? <div>加载中…</div> : bars.length ? (
+          <Chart option={klineOption} height={460} />
+        ) : (
+          <div style={{ color: '#64748b' }}>该标的暂无本地数据</div>
+        )}
+        <div style={{ marginTop: 12, color: '#64748b', fontSize: 12 }}>
+          提示：图表使用未复权价格；回测收益使用复权价（close × adj_factor），避免除权跳空造成的假信号。
+        </div>
+      </Drawer>
+
+      <Card className="panel" title="数据源说明" style={{ marginTop: 16 }}>
+        <Space direction="vertical" size={8} style={{ width: '100%' }}>
+          {providers.map((p) => (
+            <div key={p.name} style={{ display: 'flex', gap: 12, alignItems: 'center' }}>
+              <Tag color={p.available ? 'green' : 'default'}>{p.available ? '在线' : '离线'}</Tag>
+              <span className="ql-mono" style={{ width: 90 }}>{p.name}</span>
+              <span style={{ color: '#7f90b0' }}>{p.message}</span>
+            </div>
+          ))}
+        </Space>
+        <div style={{ marginTop: 14, color: '#64748b', fontSize: 12, lineHeight: 1.8 }}>
+          免费源的现实：接口会限流、会改字段、会临时挂掉。平台的处理方式是
+          <b> 数据源适配层 + 失败可见 + 自动降级</b>：失败标的会明确列出，已落地的数据不受影响；
+          将来换 Tushare Pro / 米筐，只需新增一个 Provider，不改上层一行代码。
+        </div>
+      </Card>
+    </div>
+  )
+}
