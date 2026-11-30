@@ -4,6 +4,7 @@ from __future__ import annotations
 from datetime import date
 
 from fastapi import APIRouter, HTTPException, Query
+from fastapi.responses import HTMLResponse
 from pydantic import BaseModel, Field
 
 from app.domains.backtest import service
@@ -74,6 +75,20 @@ def walkforward(req: WalkForwardRequest):
         req.cost, req.benchmark, req.mode, req.n_splits, req.train_months,
         req.test_months, req.split_ratio, req.objective)
     return {"task_id": task_id, "status": "queued"}
+
+
+report_router = APIRouter(tags=["报告"])
+
+
+@report_router.get("/report/{run_id}", response_class=HTMLResponse, summary="可打印回测报告")
+def report(run_id: str):
+    from app.domains.backtest import report as rpt
+
+    d = service.get_run(run_id)
+    if not d:
+        raise HTTPException(404, "回测不存在")
+    result = d.get("result") or {}
+    return HTMLResponse(rpt.render(d, d.get("metrics") or {}, result))
 
 
 @router.get("/runs/{run_id}/capacity", summary="容量分析（资金规模放大后重跑）")

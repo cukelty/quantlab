@@ -73,7 +73,6 @@ def test_suspended_stock_does_not_vanish_from_equity():
 
 def test_zombie_position_gets_cleared():
     """市值低于最小交易金额时，目标为 0 也必须清仓。"""
-    n = 60
     closes = [10.0] * 30 + [4.0] * 30      # 第 30 天跌到 4 → 持仓市值 4000
     opens = list(closes)
     panel = _panel(opens, closes)

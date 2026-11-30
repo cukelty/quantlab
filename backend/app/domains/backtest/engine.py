@@ -46,7 +46,7 @@ def _normalize_weights(raw: pd.DataFrame, symbols: list[str]) -> pd.DataFrame:
     raw = raw.reindex(columns=symbols)
     if raw.empty:
         return raw
-    if raw.dtypes.apply(lambda t: t == bool or str(t) == "boolean").any():
+    if raw.dtypes.apply(pd.api.types.is_bool_dtype).any():
         mask = raw.fillna(False).astype(bool)
         n = mask.sum(axis=1).replace(0, np.nan)
         return mask.div(n, axis=0).fillna(0.0)
@@ -158,7 +158,6 @@ def run_backtest(
 
     for d in calendar:
         o = open_px.loc[d]
-        c = close_px.loc[d]
         mo = mark_open.loc[d]
         mc = mark_close.loc[d]
         v = volume.loc[d]
@@ -283,6 +282,7 @@ def run_backtest(
     bench = _benchmark_curve(close_adj, eq.index, cfg.initial_cash, benchmark)
     metrics = compute_metrics(eq, bench, turnover_value, len(trades), fees_total, cfg)
     metrics["benchmark_mode"] = benchmark
+    metrics.setdefault("engine", "loop")
 
     timeline_out = []
     peak = -np.inf

@@ -8,7 +8,6 @@ from __future__ import annotations
 from functools import lru_cache
 from pathlib import Path
 
-from pydantic import Field
 from pydantic_settings import BaseSettings, SettingsConfigDict
 
 BACKEND_DIR = Path(__file__).resolve().parents[2]
@@ -47,6 +46,11 @@ class Settings(BaseSettings):
     lot_size: int = 100
     # 平方根冲击成本系数（bps），0 表示关闭
     impact_coef_bps: float = 50.0
+
+    # ---- 访问控制 ----
+    # 为空表示不启用认证。一旦设置密码，除健康检查外全部要求 HTTP Basic。
+    auth_user: str = "quantlab"
+    auth_password: str = ""
 
     # ---- 任务执行 ----
     max_workers: int = 2

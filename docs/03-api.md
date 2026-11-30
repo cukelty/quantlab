@@ -153,6 +153,24 @@ GET  /api/system/tasks/{task_id}
 - 引擎版本进入 `run_id`，引擎升级后旧结果不会被错误复用
 - 净值估值改用**前复权收盘价的最后有效值**，停牌股不再从净值中消失
 
+## 4.3 报告与访问控制（v0.2 新增）
+
+| 方法 | 路径 | 说明 |
+|---|---|---|
+| GET | `/report/{run_id}` | 自包含 HTML 报告（内联 SVG 净值图），浏览器直接打印成 PDF |
+| GET | `/api/paper/accounts` | 纸面账户列表 |
+| POST | `/api/paper/accounts` | 创建纸面账户 |
+| GET | `/api/paper/accounts/{id}` | 账户详情（含持仓、订单、实时权益） |
+| POST | `/api/paper/accounts/{id}/rebalance` | 走一步：生成信号并按最新开盘价撮合 |
+| GET | `/api/universe/{name}/asof?date=` | 时点成分股（PIT），无数据时 `pit=false` 并说明降级原因 |
+| POST | `/api/universe/import` | 导入历史成分区间 |
+| POST | `/api/universe/delisted` | 登记退市股票 |
+| GET | `/api/market/markets` | 市场注册表（cn 已接通，hk/us 标注未接入原因） |
+| GET | `/api/market/pit/coverage` | PIT 财务数据覆盖度 |
+
+**认证**：在 `backend/.env` 设置 `AUTH_PASSWORD` 后，除 `/api/system/health` 外
+所有路径（含 `/docs`、`/report/...`）都要求 HTTP Basic。留空则不校验。
+
 ## 5. 前端约定
 
 - 所有请求走 `/api`；开发态由 Vite 代理到 `127.0.0.1:8000`

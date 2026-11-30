@@ -21,6 +21,18 @@
 | 成本与容量 | ✅ | 平方根冲击成本；1×/2×/3× 成本敏感性；1M→50M 容量分析 |
 | 前端 | ✅ | 新增「因子实验室」「验证工作台」，回测详情内嵌稳健性检查 |
 
+## v0.2 工程化（P3）
+
+| 主题 | 状态 | 说明 |
+|---|---|---|
+| 访问控制 | ✅ | HTTP Basic，设 `AUTH_PASSWORD` 即生效，健康检查放行 |
+| 报告 | ✅ | `GET /report/{run_id}` 自包含 HTML + 内联 SVG，浏览器打印成 PDF |
+| CI | ✅ | GitHub Actions：pytest + ruff + tsc + vite build |
+| 接口测试 | ✅ | TestClient 覆盖鉴权、因子契约、纸面账户生命周期、报告 404 |
+| 前端体积 | ✅ | 路由级 lazy + manualChunks，主包 2.3MB → 首屏约 68KB（其余按需） |
+| 日志 | ✅ | `data/logs/quantlab.log` 滚动落盘 |
+| 一键常驻 | ✅ | `scripts/install-launchd.sh`，开机自启 + 崩溃重拉 |
+
 ## 下一批（按性价比排序）
 
 ### 1. 因子库与 IC 分析（v0.2 已完成）

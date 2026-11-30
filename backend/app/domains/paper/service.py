@@ -41,9 +41,10 @@ def list_accounts() -> list[dict]:
 
 
 def create_account(strategy_id: str, params: dict, universe: str, cash: float) -> dict:
-    meta = strategy_service.get_strategy(strategy_id)
-    if not meta:
-        raise ValueError(f"策略不存在: {strategy_id}")
+    try:
+        strategy_service.get_strategy(strategy_id)
+    except FileNotFoundError:
+        raise ValueError(f"策略不存在: {strategy_id}") from None
     aid = uuid.uuid4().hex[:12]
     with get_db() as db:
         db.execute(
@@ -113,7 +114,6 @@ def rebalance(aid: str) -> dict:
     cfg = CostConfig.from_settings()
 
     equity = acc["equity"]
-    orders = []
     cash = float(acc["cash"])
     holdings = {h["symbol"]: int(h["shares"]) for h in acc["holdings"]}
 

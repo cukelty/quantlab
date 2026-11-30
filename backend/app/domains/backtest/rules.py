@@ -7,7 +7,7 @@ from __future__ import annotations
 
 import math
 
-from dataclasses import asdict, dataclass, field
+from dataclasses import asdict, dataclass
 
 from app.core.config import settings
 from app.domains.market.providers import board_of, price_limit_pct

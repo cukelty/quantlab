@@ -6,7 +6,6 @@ from fastapi import APIRouter, HTTPException
 from app.core.config import settings
 from app.domains.backtest import service as bt
 from app.domains.backtest.rules import CostConfig
-from app.domains.market import service as market
 from app.domains.market.storage import coverage
 from app.domains.strategy import service as strategy
 from app.infra.db import get_db

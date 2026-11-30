@@ -1,7 +1,7 @@
 """行情业务层（未来可独立成 market-service）。"""
 from __future__ import annotations
 
-from datetime import date, timedelta
+from datetime import date
 
 from app.core.config import settings
 from app.domains.market import storage

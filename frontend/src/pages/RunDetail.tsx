@@ -124,6 +124,7 @@ export default function RunDetail() {
           </div>
         </div>
         <Space>
+          <Button onClick={() => window.open(`/report/${run.id}`, '_blank')}>打印报告</Button>
           <Button icon={<DownloadOutlined />} onClick={() => {
             const blob = new Blob([JSON.stringify(run, null, 2)], { type: 'application/json' })
             const a = document.createElement('a')

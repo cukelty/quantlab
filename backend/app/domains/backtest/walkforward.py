@@ -10,7 +10,6 @@ walk-forward 的做法是——只用训练段选参数，把参数冻结后到�
 """
 from __future__ import annotations
 
-from datetime import date
 
 import pandas as pd
 

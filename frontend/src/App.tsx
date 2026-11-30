@@ -2,21 +2,23 @@ import {
   ApiOutlined, AreaChartOutlined, DatabaseOutlined, ExperimentOutlined,
   FundOutlined, HomeOutlined, LineChartOutlined, RocketOutlined, SafetyOutlined, SettingOutlined, ThunderboltOutlined,
 } from '@ant-design/icons'
-import { Layout, Menu, Tag } from 'antd'
-import { useEffect, useState } from 'react'
+import { Layout, Menu, Spin, Tag } from 'antd'
+import { Suspense, lazy, useEffect, useState } from 'react'
 import { Link, Route, Routes, useLocation, useNavigate } from 'react-router-dom'
 import { api } from './api/client'
-import BacktestCenter from './pages/BacktestCenter'
-import DataCenter from './pages/DataCenter'
-import Experiments from './pages/Experiments'
-import FactorLab from './pages/FactorLab'
-import Overview from './pages/Overview'
-import RunDetail from './pages/RunDetail'
-import Settings from './pages/Settings'
-import StrategyCenter from './pages/StrategyCenter'
-import StrategyDetail from './pages/StrategyDetail'
-import PaperTrade from './pages/PaperTrade'
-import Validation from './pages/Validation'
+
+// 路由级懒加载：首屏只含框架与总览，其余页面按需拉取
+const Overview = lazy(() => import('./pages/Overview'))
+const DataCenter = lazy(() => import('./pages/DataCenter'))
+const StrategyCenter = lazy(() => import('./pages/StrategyCenter'))
+const StrategyDetail = lazy(() => import('./pages/StrategyDetail'))
+const BacktestCenter = lazy(() => import('./pages/BacktestCenter'))
+const RunDetail = lazy(() => import('./pages/RunDetail'))
+const FactorLab = lazy(() => import('./pages/FactorLab'))
+const Validation = lazy(() => import('./pages/Validation'))
+const PaperTrade = lazy(() => import('./pages/PaperTrade'))
+const Experiments = lazy(() => import('./pages/Experiments'))
+const Settings = lazy(() => import('./pages/Settings'))
 
 const { Sider, Header, Content } = Layout
 
@@ -81,6 +83,7 @@ export default function App() {
           </div>
         </Header>
         <Content className="ql-content">
+          <Suspense fallback={<div style={{ padding: 60, textAlign: 'center' }}><Spin /></div>}>
           <Routes>
             <Route path="/" element={<Overview />} />
             <Route path="/data" element={<DataCenter />} />
@@ -94,6 +97,7 @@ export default function App() {
             <Route path="/experiments" element={<Experiments />} />
             <Route path="/settings" element={<Settings />} />
           </Routes>
+          </Suspense>
         </Content>
       </Layout>
     </Layout>

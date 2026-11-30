@@ -156,6 +156,15 @@ class Strategy:
 
 ---
 
+## 报告与访问控制
+
+- 回测详情页点「打印报告」→ `/report/{run_id}`，浏览器 `Cmd/Ctrl+P` 存 PDF
+- `backend/.env` 里设 `AUTH_PASSWORD` 后，除健康检查外全部要求 HTTP Basic
+- 长期常驻：`./scripts/install-launchd.sh`（LaunchAgent，开机自启）
+- 日志：`data/logs/quantlab.log`；CI：`.github/workflows/ci.yml`
+
+详见 [docs/07-deploy.md](docs/07-deploy.md)。
+
 ## 接口
 
 启动后自动生成：`/docs`（Swagger UI）、`/openapi.json`。

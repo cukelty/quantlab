@@ -348,7 +348,6 @@ def _build_weights_matrix(panel, sid: str, base: dict, grid: dict,
     if len(combos) > 24:
         raise ValueError(f"参数组合 {len(combos)} 组，walk-forward 上限 24 组，请缩小网格")
 
-    from app.domains.backtest.context import Context
 
     weights = {}
     for i, vals in enumerate(combos, start=1):
