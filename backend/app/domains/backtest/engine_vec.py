@@ -1,0 +1,134 @@
+"""向量化回测引擎：为全市场（数千标的）准备的快速通道。
+
+和 engine.py 的分工：
+- `engine.run_backtest`：逐日、逐标的撮合。慢，但 A 股规则完整
+  （涨跌停、整手、停牌、成交量上限、T+1），是**准绳**。
+- `engine_vec.run_backtest_fast`：整段权重矩阵一次算完。快一到两个数量级，
+  但只保留**组合层**约束（目标权重、换手成本、滑点、冲击成本），
+  不模拟单票整手/涨跌停/成交量封顶。
+
+因此定位是"先用快的过一遍全市场，看到有苗头的再用慢的复核"，
+而不是替代慢引擎。两者在同一组权重上的差异应控制在可解释范围内（见 tests）。
+"""
+from __future__ import annotations
+
+import numpy as np
+import pandas as pd
+
+from app.domains.backtest.engine import (
+    BENCHMARK_MODES, BacktestResult, _benchmark_curve, _normalize_weights,
+)
+from app.domains.backtest.metrics import compute_metrics
+from app.domains.backtest.rules import CostConfig
+
+
+def _schedule(weights: pd.DataFrame, calendar: pd.DatetimeIndex) -> pd.DataFrame:
+    """信号日 -> 执行日（下一个交易日），执行日之间保持目标权重不变。"""
+    rows = {}
+    for ts, row in weights.iterrows():
+        pos = calendar.searchsorted(ts, side="right")
+        if pos >= len(calendar):
+            continue
+        rows[calendar[int(pos)]] = row
+    if not rows:
+        raise ValueError("策略未产生任何有效信号")
+    sched = pd.DataFrame(rows).T.reindex(calendar).ffill().fillna(0.0)
+    return sched.clip(lower=0.0)
+
+
+def run_backtest_fast(panel: dict[str, pd.DataFrame], symbols: list[str],
+                      weights: pd.DataFrame, cfg: CostConfig | None = None,
+                      start: str = "", end: str = "",
+                      benchmark: str = "ew_bh") -> BacktestResult:
+    cfg = cfg or CostConfig.from_settings()
+    if benchmark not in BENCHMARK_MODES:
+        raise ValueError(f"未知基准口径: {benchmark}")
+
+    open_px = panel["open"].reindex(columns=symbols)
+    close_px = panel["close"].reindex(columns=symbols)
+    close_adj = panel["close_adj"].reindex(columns=symbols)
+    calendar = open_px.index
+
+    # 用可交易日过滤掉从来没有行情的标的（否则组合收益会被 0 拉平）
+    tradable = close_px.notna().any()
+    symbols = [s for s in symbols if bool(tradable.get(s, False))]
+    if not symbols:
+        raise ValueError("所选标的在该区间内没有任何行情数据")
+    close_adj = close_adj[symbols]
+
+    # 策略可能输出布尔/分数矩阵，必须先归一成 0~1 的目标权重，否则会隐含杠杆
+    norm = _normalize_weights(weights, symbols)
+    tgt = _schedule(norm, calendar)
+
+    mark = close_adj.ffill()
+    ret = mark.pct_change(fill_method=None).fillna(0.0)
+
+    # 权重漂移：买入后不调仓，权重随价格自然变化
+    w_drift = tgt.shift(1).fillna(0.0)
+    gross_ret = (w_drift * ret).sum(axis=1)
+
+    # 换手成本：按目标权重相对"漂移后的实际权重"的变化计
+    drift_actual = w_drift * (1 + ret)
+    drift_actual = drift_actual.div(drift_actual.sum(axis=1).replace(0, np.nan), axis=0).fillna(0.0)
+    turnover = (tgt - drift_actual).abs().sum(axis=1)
+    rebal = turnover > 1e-9
+
+    one_way = (cfg.commission_rate + cfg.transfer_fee_rate
+               + cfg.slippage_bps / 10000.0
+               + cfg.stamp_duty_rate / 2.0            # 买卖各半，卖出才收
+               + cfg.impact_coef_bps / 10000.0 * 0.1)  # 典型参与率下的一阶近似
+    cost = turnover * one_way
+    net_ret = gross_ret - cost
+
+    equity = (1 + net_ret).cumprod() * cfg.initial_cash
+
+    bench = _benchmark_curve(close_adj, calendar, cfg.initial_cash, benchmark)
+    turnover_value = float(turnover.sum() * cfg.initial_cash)
+    fees = float((cost * equity).sum())
+
+    metrics = compute_metrics(equity, bench, turnover_value,
+                              int(rebal.sum()), fees, cfg)
+    metrics["benchmark_mode"] = benchmark
+    metrics["engine"] = "vector"
+
+    peak = equity.cummax()
+    dd = equity / peak - 1
+    timeline = [{"date": d.strftime("%Y-%m-%d"), "equity": round(float(e), 2),
+                 "cash": 0.0, "benchmark": round(float(b), 2),
+                 "drawdown": round(float(x), 4), "positions": int((tgt.loc[d] > 0).sum())}
+                for d, e, b, x in zip(calendar, equity.values, bench.values, dd.values)]
+
+    daily_ret = equity.pct_change().fillna(0)
+    monthly = [{"year": int(y), "month": int(m), "ret": round(float((1 + r).prod() - 1), 4)}
+               for (y, m), r in daily_ret.groupby([equity.index.year, equity.index.month])]
+
+    yearly = []
+    for y, g in equity.groupby(equity.index.year):
+        prev = equity[equity.index.year < y]
+        base = prev.iloc[-1] if len(prev) else cfg.initial_cash
+        by = bench[bench.index.year == y]
+        yearly.append({
+            "year": int(y),
+            "ret": round(float(g.iloc[-1] / base - 1), 4),
+            "benchmark": round(float(by.iloc[-1] / by.iloc[0] - 1), 4) if len(by) > 1 else 0.0,
+            "maxdd": round(float((g / g.cummax() - 1).min()), 4),
+        })
+
+    last = tgt.iloc[-1]
+    last_px = mark.iloc[-1]
+    total = float(last.sum()) or 1.0
+    positions = []
+    for s, w in last[last > 0].items():
+        px = float(last_px.get(s) or 0.0)
+        positions.append({"symbol": s, "shares": 0, "price": round(px, 2),
+                          "value": round(w * float(timeline[-1]["equity"]), 2),
+                          "weight": round(float(w / total), 4)})
+
+    return BacktestResult(
+        metrics=metrics, timeline=timeline, yearly=yearly, monthly=monthly,
+        trades=[], positions=sorted(positions, key=lambda x: -x["value"]),
+        stats={"trade_count": int(rebal.sum()), "fees": round(fees, 2),
+               "turnover_value": round(turnover_value, 2),
+               "start": start, "end": end, "symbols": len(symbols),
+               "forced_exits": 0, "engine": "vector"},
+    )

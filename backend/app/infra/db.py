@@ -77,6 +77,19 @@ CREATE TABLE IF NOT EXISTS paper_orders (
 
 CREATE INDEX IF NOT EXISTS idx_paper_orders ON paper_orders(account_id, trade_date);
 
+-- 财务数据按公告日入库（PIT）：同一 report_period 可能因更正而多次公告
+CREATE TABLE IF NOT EXISTS fundamentals (
+    market        TEXT NOT NULL,
+    symbol        TEXT NOT NULL,
+    report_period TEXT NOT NULL,
+    announce_date TEXT NOT NULL,
+    item          TEXT NOT NULL,
+    value         REAL,
+    source        TEXT,
+    updated_at    TEXT,
+    PRIMARY KEY (market, symbol, report_period, announce_date, item)
+);
+
 CREATE TABLE IF NOT EXISTS datasets (
     market      TEXT NOT NULL,
     freq        TEXT NOT NULL,

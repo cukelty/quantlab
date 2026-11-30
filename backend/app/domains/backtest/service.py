@@ -30,13 +30,22 @@ def data_snapshot_id() -> str:
 
 
 def compute_run_id(sid: str, version: str, params: dict, universe: str,
-                   start: str, end: str, cost: dict, benchmark: str = "ew_bh") -> str:
+                   start: str, end: str, cost: dict, benchmark: str = "ew_bh",
+                   engine: str = "auto") -> str:
     payload = json.dumps(
         {"e": ENGINE_VERSION, "s": sid, "v": version, "p": params, "u": universe,
-         "a": start, "b": end, "c": cost, "m": benchmark, "d": data_snapshot_id()},
+         "a": start, "b": end, "c": cost, "m": benchmark, "d": data_snapshot_id(),
+         "g": engine},
         sort_keys=True, ensure_ascii=False,
     )
     return hashlib.sha1(payload.encode()).hexdigest()[:16]
+
+
+def _pick_engine(requested: str | None, n_symbols: int) -> str:
+    """auto：标的多到逐日循环扛不住时自动切向量化（精度略降，速度大幅提升）。"""
+    if requested in ("loop", "vector"):
+        return requested
+    return "vector" if n_symbols >= settings.vector_engine_threshold else "loop"
 
 
 def _load_data(symbols: list[str], start: str, end: str) -> tuple[dict[str, pd.DataFrame], list[str]]:
@@ -84,7 +93,9 @@ def run_backtest_task(ctx: TaskContext, payload: dict) -> dict:
         raise ValueError("参数校验失败: " + "; ".join(errors))
 
     version = meta.get("version", "untracked")
-    run_id = compute_run_id(sid, version, params, universe, start, end, cost.to_dict(), benchmark)
+    engine_req = payload.get("engine") or "auto"
+    run_id = compute_run_id(sid, version, params, universe, start, end,
+                            cost.to_dict(), benchmark, engine_req)
 
     with get_db() as db:
         row = db.execute("SELECT * FROM runs WHERE id=? AND status='success'", (run_id,)).fetchone()
@@ -115,10 +126,15 @@ def run_backtest_task(ctx: TaskContext, payload: dict) -> dict:
 
     weights = _generate(panel, symbols, sid, params, ctx)
 
-    ctx.report(55, f"撮合 {len(symbols)} 只标的，{len(panel['open'].index)} 个交易日 ...")
-    result = run_backtest(panel, symbols, params=params, cfg=cost, start=start, end=end,
-                          meta={"strategy": sid, "run_id": run_id, "version": version},
-                          weights=weights, benchmark=benchmark)
+    engine = _pick_engine(engine_req, len(symbols))
+    ctx.report(55, f"撮合 {len(symbols)} 只标的，{len(panel['open'].index)} 个交易日（{engine} 引擎）...")
+    if engine == "vector":
+        from app.domains.backtest.engine_vec import run_backtest_fast
+        result = run_backtest_fast(panel, symbols, weights, cost, start, end, benchmark)
+    else:
+        result = run_backtest(panel, symbols, params=params, cfg=cost, start=start, end=end,
+                              meta={"strategy": sid, "run_id": run_id, "version": version},
+                              weights=weights, benchmark=benchmark)
 
     ctx.report(85, "生成报告 ...")
     rel = f"{run_id}/result.json"
@@ -158,11 +174,13 @@ runner.register("backtest.run", run_backtest_task)
 
 
 def submit(strategy_id: str, params: dict, universe: str, start: str, end: str,
-           cost: dict | None = None, benchmark: str = "ew_bh") -> str:
+           cost: dict | None = None, benchmark: str = "ew_bh",
+           engine: str = "auto") -> str:
     return runner.submit(
         "backtest.run",
         {"strategy_id": strategy_id, "params": params, "universe": universe,
-         "start": start, "end": end, "cost": cost or {}, "benchmark": benchmark},
+         "start": start, "end": end, "cost": cost or {}, "benchmark": benchmark,
+         "engine": engine},
         message="等待执行",
     )
 

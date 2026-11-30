@@ -19,6 +19,8 @@ from app.domains.backtest.router import router as backtest_router
 from app.domains.experiment.router import router as experiment_router
 from app.domains.factor.router import router as factor_router
 from app.domains.market.router import router as market_router
+from app.domains.market.universe_router import router as universe_router
+from app.domains.paper.router import router as paper_router
 from app.domains.strategy.router import router as strategy_router
 from app.domains.strategy.service import seed_defaults
 from app.domains.system.router import router as system_router
@@ -58,8 +60,8 @@ app.add_middleware(
     allow_headers=["*"],
 )
 
-for r in (system_router, market_router, strategy_router, backtest_router,
-          experiment_router, factor_router):
+for r in (system_router, market_router, universe_router, strategy_router, backtest_router,
+          experiment_router, factor_router, paper_router):
     app.include_router(r)
 
 

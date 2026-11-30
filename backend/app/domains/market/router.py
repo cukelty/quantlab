@@ -22,6 +22,20 @@ def list_providers():
     return service.providers()
 
 
+@router.get("/markets", summary="市场注册表（已接通/预留）")
+def markets():
+    from app.domains.market import registry
+
+    return registry.list_markets()
+
+
+@router.get("/pit/coverage", summary="PIT 财务数据覆盖度")
+def pit_coverage():
+    from app.domains.market import pit
+
+    return pit.coverage()
+
+
 @router.get("/overview", summary="数据覆盖概览")
 def overview():
     return service.overview()

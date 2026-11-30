@@ -54,6 +54,8 @@ class Settings(BaseSettings):
     strategy_mem_limit_mb: int = 2048
     # 策略是否在独立子进程执行（False 时退回线程内执行，仅用于排障）
     strategy_isolation: bool = True
+    # 标的数超过该阈值时，auto 模式改用向量化引擎
+    vector_engine_threshold: int = 300
 
     # ---- 策略版本 ----
     strategy_git_commit: bool = True

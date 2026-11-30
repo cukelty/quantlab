@@ -1,0 +1,182 @@
+"""纸面交易（paper trading）：把策略接到"每天真跑一遍"的流程上，但不投真钱。
+
+和回测的区别就一句话：**回测是一次性算完历史，纸面交易是每天只走一步。**
+它检验的不是收益，而是"这套信号在真实时间流里能不能落地"——
+信号多久出一次、下单要几手、涨跌停买不进怎么办、隔夜跳空吃掉多少。
+
+成交假设（刻意保守）：
+- 信号在收盘后生成，次一交易日按**当日开盘价**成交（与回测一致）
+- 若最新可得行情已是若干天前（长期未跑），拒绝用旧价成交，只生成待成交订单
+- 费用口径复用 rules.py，保证与回测同源
+"""
+from __future__ import annotations
+
+import json
+import uuid
+from datetime import date, datetime
+
+import pandas as pd
+
+from app.domains.backtest.context import Context
+from app.domains.backtest.rules import CostConfig, buy_cost, sell_cost
+from app.domains.market import storage
+from app.domains.strategy import loader
+from app.domains.strategy import service as strategy_service
+from app.infra.db import get_db
+
+
+def _now() -> str:
+    return datetime.now().isoformat(timespec="seconds")
+
+
+def list_accounts() -> list[dict]:
+    with get_db() as db:
+        rows = db.execute("SELECT * FROM paper_accounts ORDER BY created_at DESC").fetchall()
+    out = []
+    for r in rows:
+        d = dict(r)
+        d["params"] = json.loads(d.get("params") or "{}")
+        out.append(d)
+    return out
+
+
+def create_account(strategy_id: str, params: dict, universe: str, cash: float) -> dict:
+    meta = strategy_service.get_strategy(strategy_id)
+    if not meta:
+        raise ValueError(f"策略不存在: {strategy_id}")
+    aid = uuid.uuid4().hex[:12]
+    with get_db() as db:
+        db.execute(
+            """INSERT INTO paper_accounts(id,strategy_id,params,universe,cash,created_at,updated_at)
+               VALUES(?,?,?,?,?,?,?)""",
+            (aid, strategy_id, json.dumps(params, ensure_ascii=False), universe, cash, _now(), _now()),
+        )
+    return get_account(aid)
+
+
+def get_account(aid: str) -> dict:
+    with get_db() as db:
+        acc = db.execute("SELECT * FROM paper_accounts WHERE id=?", (aid,)).fetchone()
+        if not acc:
+            raise ValueError("账户不存在")
+        holds = db.execute("SELECT * FROM paper_holdings WHERE account_id=?", (aid,)).fetchall()
+        orders = db.execute(
+            "SELECT * FROM paper_orders WHERE account_id=? ORDER BY created_at DESC LIMIT 200", (aid,)
+        ).fetchall()
+
+    d = dict(acc)
+    d["params"] = json.loads(d.get("params") or "{}")
+    holdings = [dict(h) for h in holds]
+
+    # 用最新收盘价估市值
+    total_mv = 0.0
+    for h in holdings:
+        bars = storage.read_symbol("cn", "1d", h["symbol"])
+        px = float(bars["close"].dropna().iloc[-1]) if bars is not None and len(bars) else 0.0
+        h["price"] = round(px, 2)
+        h["value"] = round(px * h["shares"], 2)
+        total_mv += h["value"]
+    d["holdings"] = sorted(holdings, key=lambda x: -x["value"])
+    d["market_value"] = round(total_mv, 2)
+    d["equity"] = round(float(d["cash"]) + total_mv, 2)
+    d["orders"] = [dict(o) for o in orders]
+    return d
+
+
+def rebalance(aid: str) -> dict:
+    """走一步：算出目标权重 → 与现有持仓对比 → 按最新开盘价模拟成交 → 落账。"""
+    acc = get_account(aid)
+    sid = acc["strategy_id"]
+    params = acc["params"] or {}
+    universe = acc["universe"]
+
+    from app.domains.backtest.service import _load_data
+    from app.domains.market.service import resolve_universe
+
+    symbols = [s.symbol for s in resolve_universe(universe)]
+    panel, keep = _load_data(symbols, "2015-01-01", date.today().isoformat())
+
+    module = loader.load_module(strategy_service.repo_path(sid), sid)
+    strat = loader.instantiate(module, params)
+    ctx = Context(params=params, data=panel, calendar=panel["open"].index)
+    weights = strat.generate(ctx)
+    target = weights.reindex(columns=keep).fillna(0.0).iloc[-1]
+    if target.max() > 1.5:                       # 布尔矩阵 -> 等权
+        target = (target > 0).astype(float) / max(float((target > 0).sum()), 1.0)
+    target = target.clip(lower=0.0)
+    if target.sum() > 1.0:
+        target = target / target.sum()
+
+    last_date = panel["open"].index[-1]
+    stale_days = (date.today() - last_date.date()).days
+    prices = panel["open"].iloc[-1]
+    cfg = CostConfig.from_settings()
+
+    equity = acc["equity"]
+    orders = []
+    cash = float(acc["cash"])
+    holdings = {h["symbol"]: int(h["shares"]) for h in acc["holdings"]}
+
+    # 先卖后买（和回测一致，避免现金不足导致买不进）
+    plan = []
+    for sym, w in target.items():
+        raw = prices.get(sym)
+        if raw is None or pd.isna(raw):
+            continue                                  # 当日完全无价（停牌/未上市）
+        px = float(raw)
+        if px <= 0:
+            continue
+        cur = holdings.get(sym, 0)
+        tgt_shares = int((equity * float(w)) // px // cfg.lot_size * cfg.lot_size)
+        plan.append((sym, px, cur, tgt_shares))
+
+    with get_db() as db:
+        for sym, px, cur, tgt in sorted(plan, key=lambda x: x[3] - x[2]):
+            delta = tgt - cur
+            if delta == 0:
+                continue
+            side = "buy" if delta > 0 else "sell"
+            shares = min(abs(delta), cur) if side == "sell" else abs(delta)
+            gross = shares * px
+            fee = sell_cost(gross, cfg) if side == "sell" else buy_cost(gross, cfg)
+            if side == "buy" and gross + fee > cash:
+                continue
+            status = "filled" if stale_days <= 5 else "pending"
+            cash += (gross - fee) if side == "sell" else -(gross + fee)
+            if status == "filled":
+                new_sh = cur - shares if side == "sell" else cur + shares
+                if new_sh <= 0:
+                    db.execute("DELETE FROM paper_holdings WHERE account_id=? AND symbol=?", (aid, sym))
+                else:
+                    db.execute(
+                        """INSERT INTO paper_holdings(account_id,symbol,shares,cost,updated_at)
+                           VALUES(?,?,?,?,?)
+                           ON CONFLICT(account_id,symbol) DO UPDATE SET shares=excluded.shares,
+                             cost=excluded.cost, updated_at=excluded.updated_at""",
+                        (aid, sym, new_sh, px, _now()),
+                    )
+            db.execute(
+                """INSERT INTO paper_orders(id,account_id,trade_date,symbol,side,shares,price,amount,fee,status,note,created_at)
+                   VALUES(?,?,?,?,?,?,?,?,?,?,?,?)""",
+                (uuid.uuid4().hex[:12], aid, last_date.strftime("%Y-%m-%d"), sym, side,
+                 int(shares), round(px, 3), round(gross, 2), round(fee, 2), status,
+                 f"信号日 {last_date.date()}，数据滞后 {stale_days} 天", _now()),
+            )
+        db.execute("UPDATE paper_accounts SET cash=?, updated_at=? WHERE id=?",
+                   (round(cash, 2), _now(), aid))
+        db.execute("UPDATE paper_orders SET status='expired' WHERE account_id=? AND status='pending' AND trade_date<?",
+                   (aid, last_date.strftime("%Y-%m-%d")))
+
+    out = get_account(aid)
+    out["signal_date"] = last_date.strftime("%Y-%m-%d")
+    out["stale_days"] = stale_days
+    out["note"] = ("行情已滞后 %d 天，仅生成待成交订单，不按旧价成交" % stale_days) if stale_days > 5 else ""
+    return out
+
+
+def delete_account(aid: str) -> dict:
+    with get_db() as db:
+        db.execute("DELETE FROM paper_holdings WHERE account_id=?", (aid,))
+        db.execute("DELETE FROM paper_orders WHERE account_id=?", (aid,))
+        db.execute("DELETE FROM paper_accounts WHERE id=?", (aid,))
+    return {"deleted": aid}

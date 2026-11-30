@@ -72,6 +72,19 @@ export const api = {
   costSensitivity: (id: string) => get(`/api/backtest/runs/${id}/cost-sensitivity`),
   capacity: (id: string) => get(`/api/backtest/runs/${id}/capacity`),
 
+  // 纸面交易
+  paperAccounts: () => get('/api/paper/accounts'),
+  paperAccount: (id: string) => get(`/api/paper/accounts/${id}`),
+  createPaperAccount: (body: any) => post('/api/paper/accounts', body),
+  paperRebalance: (id: string) => post(`/api/paper/accounts/${id}/rebalance`),
+
+  // 标的池 PIT
+  universeCoverage: (name = 'demo') => get(`/api/universe/${name}/coverage`),
+  universeAsof: (name = 'demo', date?: string) =>
+    get(`/api/universe/${name}/asof${date ? `?date=${date}` : ''}`),
+  markets: () => get('/api/market/markets'),
+  pitCoverage: () => get('/api/market/pit/coverage'),
+
   // 实验
   compare: (ids: string[]) => get(`/api/experiment/compare?run_ids=${ids.join(',')}`),
   savedExperiments: () => get('/api/experiment/saved'),
