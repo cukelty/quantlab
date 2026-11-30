@@ -81,14 +81,46 @@ report_router = APIRouter(tags=["报告"])
 
 
 @report_router.get("/report/{run_id}", response_class=HTMLResponse, summary="可打印回测报告")
-def report(run_id: str):
+def report(run_id: str, t: str | None = None):
     from app.domains.backtest import report as rpt
+    from app.domains.backtest import share
+    from app.core.config import settings as _cfg
 
     d = service.get_run(run_id)
     if not d:
         raise HTTPException(404, "回测不存在")
+
+    shared = None
+    if _cfg.auth_password:                      # 开了鉴权才要求 token（中间件已放行本路径）
+        shared = share.check(t, run_id)
+        if not shared:
+            raise HTTPException(401, "需要登录，或使用有效的分享链接")
+
     result = d.get("result") or {}
-    return HTMLResponse(rpt.render(d, d.get("metrics") or {}, result))
+    return HTMLResponse(rpt.render(d, d.get("metrics") or {}, result, shared=bool(shared)))
+
+
+@router.post("/runs/{run_id}/share", summary="生成只读分享链接")
+def create_share(run_id: str, ttl_days: int = 7):
+    from app.domains.backtest import share
+
+    if not service.get_run(run_id):
+        raise HTTPException(404, "回测不存在")
+    return share.create(run_id, ttl_days)
+
+
+@router.get("/runs/{run_id}/shares", summary="该回测已生成的分享链接")
+def list_shares(run_id: str):
+    from app.domains.backtest import share
+
+    return share.for_run(run_id)
+
+
+@router.delete("/share/{token}", summary="撤销分享链接")
+def revoke_share(token: str):
+    from app.domains.backtest import share
+
+    return share.revoke(token)
 
 
 @router.get("/runs/{run_id}/capacity", summary="容量分析（资金规模放大后重跑）")

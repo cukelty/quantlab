@@ -1,6 +1,6 @@
-import { CloudDownloadOutlined, DatabaseOutlined } from '@ant-design/icons'
+import { CloudDownloadOutlined, DatabaseOutlined, SyncOutlined } from '@ant-design/icons'
 import {
-  Button, Card, Col, DatePicker, Drawer, Form, InputNumber, Progress, Row, Select,
+  Button, Card, Col, DatePicker, Descriptions, Drawer, Form, InputNumber, Progress, Row, Select,
   Space, Table, Tag, Tooltip, message,
 } from 'antd'
 import dayjs from 'dayjs'
@@ -11,6 +11,9 @@ import StatCard from '../components/StatCard'
 
 export default function DataCenter() {
   const [overview, setOverview] = useState<any>({ coverage: {}, datasets: [] })
+  const [stats, setStats] = useState<any>(null)
+  const [synced, setSynced] = useState<any>(null)
+  const [busy, setBusy] = useState('')
   const [providers, setProviders] = useState<any[]>([])
   const [task, setTask] = useState<any>(null)
   const [running, setRunning] = useState(false)
@@ -126,7 +129,9 @@ export default function DataCenter() {
               <Form.Item name="universe" label="标的池">
                 <Select options={[
                   { value: 'demo', label: '内置样例池（30 只龙头）' },
-                  { value: 'hs300', label: '沪深 300 成分（需联网）' },
+                  { value: 'hs300', label: '沪深 300 成分（300 只）' },
+                  { value: 'zz500', label: '中证 500 成分（500 只）' },
+                  { value: 'all', label: '全市场在市（约 5500 只，慎用）' },
                 ]} />
               </Form.Item>
               <Form.Item name="provider" label="数据源" tooltip="auto 会依次尝试可用源，都不可用时降级为合成数据">
@@ -197,6 +202,59 @@ export default function DataCenter() {
           提示：图表使用未复权价格；回测收益使用复权价（close × adj_factor），避免除权跳空造成的假信号。
         </div>
       </Drawer>
+
+      <Card
+        className="panel"
+        title="标的域：全市场清单与成分快照"
+        style={{ marginTop: 16 }}
+        extra={<span style={{ color: '#64748b', fontSize: 12 }}>成分快照每天累积，才是真正的 PIT</span>}
+      >
+        <Row gutter={[16, 16]}>
+          <Col xs={24} lg={12}>
+            <Space wrap style={{ marginBottom: 10 }}>
+              <Button icon={<SyncOutlined />} loading={busy === 'sync'} onClick={async () => {
+                setBusy('sync')
+                try { const r = await api.syncSymbols(); setSynced(r); message.success(`清单 ${r.symbols.total_in_table} 只，退市 ${r.delisted.total_delisted_in_table} 只`) }
+                catch (e: any) { message.error(e.message) } finally { setBusy('') }
+              }}>同步全市场清单 + 退市名单</Button>
+              <Button loading={busy === 'hs300'} onClick={async () => {
+                setBusy('hs300')
+                try { const r = await api.snapshotUniverse('000300'); message.success(`沪深300：在池 ${r.members}，新增 ${r.added_count}，退出 ${r.removed_count}`) }
+                catch (e: any) { message.error(e.message) } finally { setBusy('') }
+              }}>拍沪深300成分快照</Button>
+              <Button loading={busy === 'zz500'} onClick={async () => {
+                setBusy('zz500')
+                try { const r = await api.snapshotUniverse('000905'); message.success(`中证500：在池 ${r.members}，新增 ${r.added_count}，退出 ${r.removed_count}`) }
+                catch (e: any) { message.error(e.message) } finally { setBusy('') }
+              }}>拍中证500成分快照</Button>
+            </Space>
+            <Descriptions size="small" column={2} bordered items={[
+              { key: '1', label: '清单总数', children: `${stats?.symbols_total ?? '—'} 只` },
+              { key: '2', label: '在市', children: `${stats?.symbols_active ?? '—'} 只` },
+              { key: '3', label: '已退市', children: `${stats?.symbols_delisted ?? '—'} 只` },
+              { key: '4', label: '有行情', children: `${stats?.symbols_with_bars ?? '—'} 只` },
+            ]} />
+          </Col>
+          <Col xs={24} lg={12}>
+            <div style={{ color: '#7f90b0', fontSize: 12, marginBottom: 6 }}>已建立时点区间的池</div>
+            <Table
+              size="small" rowKey="universe" pagination={false}
+              dataSource={stats?.universes || []} locale={{ emptyText: '还没有快照，先点上面的按钮' }}
+              columns={[
+                { title: '池', dataIndex: 'universe', render: (v: string) => <span className="ql-mono">{v}</span> },
+                { title: '成分' , dataIndex: 'members', width: 80 },
+                { title: '快照批次', dataIndex: 'snapshots', width: 90 },
+                { title: '起始', dataIndex: 'since', width: 110 },
+              ]}
+            />
+            <div style={{ color: '#5d6c8a', fontSize: 11.5, marginTop: 8, lineHeight: 1.6 }}>
+              免费源只提供"当前成分"，没有历史成分。所以这里靠每天拍一张快照累积：
+              今天拍、明天拍，一年后你就有了一年的真实调仓记录。
+              没有快照的日期区间，回测会明确标记"存在幸存者偏差"。
+            </div>
+          </Col>
+        </Row>
+      </Card>
 
       <Card className="panel" title="数据源说明" style={{ marginTop: 16 }}>
         <Space direction="vertical" size={8} style={{ width: '100%' }}>

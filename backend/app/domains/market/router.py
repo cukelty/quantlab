@@ -1,7 +1,7 @@
 """行情 HTTP 接口（薄路由，只做参数校验和 DTO 转换）。"""
 from __future__ import annotations
 
-from fastapi import APIRouter, Query
+from fastapi import APIRouter, HTTPException, Query
 from pydantic import BaseModel, Field
 
 from app.domains.market import service
@@ -20,6 +20,34 @@ class UpdateRequest(BaseModel):
 @router.get("/providers", summary="数据源可用性")
 def list_providers():
     return service.providers()
+
+
+@router.post("/symbols/sync", summary="同步全市场标的清单与退市名单（联网，约 10 秒）")
+def symbols_sync(delisted: bool = True):
+    from app.domains.market import universe_sync
+
+    out = {"symbols": universe_sync.sync_symbols()}
+    if delisted:
+        out["delisted"] = universe_sync.sync_delisted()
+    out["stats"] = universe_sync.symbol_stats()
+    return out
+
+
+@router.get("/symbols/stats", summary="标的域统计（在池/退市/有行情）")
+def symbols_stats():
+    from app.domains.market import universe_sync
+
+    return universe_sync.symbol_stats()
+
+
+@router.post("/universe/snapshot", summary="拍一张指数成分快照（累积成 PIT）")
+def universe_snapshot(index_code: str = "000300", name: str | None = None):
+    from app.domains.market import universe_sync
+
+    try:
+        return universe_sync.snapshot_index(index_code, name)
+    except ValueError as exc:
+        raise HTTPException(400, str(exc))
 
 
 @router.get("/markets", summary="市场注册表（已接通/预留）")

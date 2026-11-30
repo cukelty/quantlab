@@ -1,0 +1,93 @@
+"""标的域 / 定时任务 / 分享链接的回归测试。
+
+这三块都属于"看起来能跑，但边界很容易错"的部分：
+- 标的池解析错一个分支，回测就在错误的股票集合上给出漂亮的夏普
+- 定时任务漏了幂等，一天会跑两遍、纸面账户走两步
+- 分享链接只校验"有 token"不校验"token 对应这份 run"，等于全网可读
+"""
+from __future__ import annotations
+
+from datetime import datetime
+
+import pytest
+
+from app.domains.backtest import share
+from app.infra import scheduler
+
+
+# ---------------- 标的池解析 ----------------
+
+def test_resolve_demo_is_fixed_pool_not_whole_table():
+    """demo 必须是固定的演示池，不能随着 symbols 表同步到 5000 只而膨胀。"""
+    from app.domains.market.service import resolve_universe
+
+    pool = resolve_universe("demo")
+    assert len(pool) <= 60
+
+
+def test_resolve_unknown_index_without_snapshot_raises():
+    from app.domains.market.service import resolve_universe
+
+    with pytest.raises(ValueError):
+        resolve_universe("index:399999")
+
+
+def test_resolve_custom():
+    from app.domains.market.service import resolve_universe
+
+    syms = resolve_universe("custom:600519,000001")
+    assert {getattr(x, "symbol", x) for x in syms} == {"600519", "000001"}
+
+
+# ---------------- 定时任务 ----------------
+
+def test_minutes_until_wraps_to_next_day():
+    now = datetime(2026, 11, 30, 18, 0)          # 18:00，已过 17:30
+    assert scheduler.minutes_until("17:30", now) == pytest.approx(23 * 60 + 30, abs=1)
+
+
+def test_minutes_until_same_day():
+    now = datetime(2026, 11, 30, 9, 0)
+    assert scheduler.minutes_until("17:30", now) == pytest.approx(8 * 60 + 30, abs=1)
+
+
+def test_run_daily_is_idempotent_by_date(monkeypatch):
+    """同一天已经 success，再调一次必须直接返回 skipped，不能重复动账户。"""
+    calls = {"n": 0}
+    monkeypatch.setattr(scheduler, "_record", lambda status, detail: calls.__setitem__("n", 1))
+    monkeypatch.setattr(
+        scheduler, "last_run",
+        lambda: {"run_date": datetime.now().date().isoformat(), "status": "success", "detail": {}},
+    )
+    out = scheduler.run_daily(force=False)
+    assert out.get("skipped") is True
+    assert calls["n"] == 0                       # 没有写新记录
+
+
+# ---------------- 分享链接 ----------------
+
+def test_share_token_bound_to_its_run():
+    s = share.create("runA", 7)
+    assert share.check(s["token"], "runA")
+    assert share.check(s["token"], "runB") is None       # 换个 run 就不行
+    assert share.check("not-a-token", "runA") is None
+    assert share.check(None, "runA") is None
+
+
+def test_share_expiry():
+    s = share.create("runC", ttl_days=-1)                # 已经过期
+    assert share.check(s["token"], "runC") is None
+
+
+def test_share_revoke():
+    s = share.create("runD", 7)
+    share.revoke(s["token"])
+    assert share.check(s["token"], "runD") is None
+
+
+def test_share_counts_views():
+    s = share.create("runE", 7)
+    share.check(s["token"], "runE")
+    share.check(s["token"], "runE")
+    rows = [r for r in share.for_run("runE") if r["token"] == s["token"]]
+    assert rows and rows[0]["views"] == 2

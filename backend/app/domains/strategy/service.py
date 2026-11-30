@@ -6,6 +6,7 @@ from datetime import datetime
 from pathlib import Path
 
 from app.domains.strategy import loader
+from app.domains.auth import service as auth
 from app.domains.strategy import repository as repo
 from app.domains.strategy.templates import TEMPLATES
 
@@ -50,6 +51,34 @@ def get_strategy(sid: str) -> dict:
     return meta
 
 
+def _owned_by_me(sid: str) -> bool:
+    path = repo.resolve_path(sid)
+    return path.parent.name == f"u_{auth.current_user_id()}"
+
+
+def _assert_writable(sid: str) -> None:
+    """内置策略对非管理员只读：想改就 fork 一份到自己的仓库，别人的版本不被覆盖。"""
+    if not auth.auth_required() or auth.is_admin() or _owned_by_me(sid):
+        return
+    raise PermissionError(f"「{sid}」是共享策略，不能直接修改。请先复制到我的策略再改。")
+
+
+def fork_strategy(sid: str, new_sid: str) -> dict:
+    """把共享策略复制到当前用户仓库（保留代码与参数 schema，历史从新提交开始）。"""
+    src = repo.resolve_path(sid)
+    if not (src / "meta.json").exists():
+        raise FileNotFoundError(sid)
+    meta = json.loads((src / "meta.json").read_text(encoding="utf-8"))
+    code = (src / "strategy.py").read_text(encoding="utf-8")
+    meta["name"] = f"{meta.get('name', sid)}（我的副本）"
+    meta["author"] = auth.current_username()
+    meta["created_at"] = datetime.now().isoformat(timespec="seconds")
+    meta["forked_from"] = sid
+    repo.create(new_sid, meta, code, owner=auth.current_user_id())
+    repo.commit_strategy(new_sid, f"strategy({new_sid}): 从 {sid} 复制")
+    return get_strategy(new_sid)
+
+
 def create_strategy(sid: str, name: str, template: str, description: str = "") -> dict:
     if template not in TEMPLATES:
         raise ValueError(f"未知模板: {template}")
@@ -60,17 +89,18 @@ def create_strategy(sid: str, name: str, template: str, description: str = "") -
         "description": description or tpl["description"],
         "market": "cn",
         "freq": "1d",
-        "author": "local",
+        "author": auth.current_username(),
         "tags": [template],
         "params_schema": tpl["params_schema"],
         "created_at": datetime.now().isoformat(timespec="seconds"),
     }
-    repo.create(sid, meta, tpl["code"])
+    repo.create(sid, meta, tpl["code"], owner=auth.current_user_id())
     repo.commit_strategy(sid, f"strategy({sid}): 新建策略（模板 {template}）")
     return get_strategy(sid)
 
 
 def save_code(sid: str, code: str, message: str = "") -> dict:
+    _assert_writable(sid)
     compile(code, f"{sid}/strategy.py", "exec")  # 语法检查
     repo.write_code(sid, code)
     version = repo.commit_strategy(sid, message or f"strategy({sid}): 更新策略代码")
@@ -80,6 +110,7 @@ def save_code(sid: str, code: str, message: str = "") -> dict:
 
 
 def save_params_schema(sid: str, schema: dict) -> dict:
+    _assert_writable(sid)
     meta = repo.read_meta(sid)
     meta["params_schema"] = schema
     repo.write_meta(sid, meta)
@@ -88,6 +119,7 @@ def save_params_schema(sid: str, schema: dict) -> dict:
 
 
 def set_params_meta(sid: str, name: str, description: str) -> dict:
+    _assert_writable(sid)
     meta = repo.read_meta(sid)
     meta["name"] = name or meta.get("name")
     meta["description"] = description or meta.get("description")

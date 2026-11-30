@@ -1,12 +1,33 @@
 /** 后端 API 封装。约定：所有请求走 /api（开发态由 vite 代理到 8000）。 */
 
 const BASE = ''
+const TOKEN_KEY = 'ql_token'
+
+export const auth = {
+  token: () => localStorage.getItem(TOKEN_KEY) || '',
+  set: (t: string) => localStorage.setItem(TOKEN_KEY, t),
+  clear: () => localStorage.removeItem(TOKEN_KEY),
+  /** 未登录时会话过期：统一在这里跳登录页，避免每个页面各写一遍 */
+  onUnauthorized: () => {
+    auth.clear()
+    if (!location.pathname.startsWith('/login')) {
+      location.href = `/login?from=${encodeURIComponent(location.pathname)}`
+    }
+  },
+}
 
 async function req<T = any>(path: string, init?: RequestInit): Promise<T> {
+  const token = auth.token()
   const res = await fetch(BASE + path, {
-    headers: { 'Content-Type': 'application/json' },
+    headers: {
+      'Content-Type': 'application/json',
+      ...(token ? { Authorization: `Bearer ${token}` } : {}),
+    },
     ...init,
   })
+  if (res.status === 401 && !path.startsWith('/api/auth/')) {
+    auth.onUnauthorized()
+  }
   if (!res.ok) {
     let detail = res.statusText
     try {
@@ -26,6 +47,16 @@ const put = <T = any>(p: string, body?: any) => req<T>(p, { method: 'PUT', body:
 const del = <T = any>(p: string) => req<T>(p, { method: 'DELETE' })
 
 export const api = {
+  // 账户
+  authStatus: () => get('/api/auth/status'),
+  me: () => get('/api/auth/me'),
+  login: (username: string, password: string) => post('/api/auth/login', { username, password }),
+  logout: () => post('/api/auth/logout'),
+  users: () => get('/api/auth/users'),
+  createUser: (body: any) => post('/api/auth/users', body),
+  resetPassword: (uid: string, password: string) => post(`/api/auth/users/${uid}/password`, { password }),
+  deleteUser: (uid: string) => del(`/api/auth/users/${uid}`),
+
   // 系统
   health: () => get('/api/system/health'),
   config: () => get('/api/system/config'),
@@ -61,7 +92,11 @@ export const api = {
   runs: (limit = 50, strategyId?: string) =>
     get(`/api/backtest/runs?limit=${limit}${strategyId ? `&strategy_id=${strategyId}` : ''}`),
   run: (id: string) => get(`/api/backtest/runs/${id}`),
+  forkStrategy: (sid: string, newId: string) => post(`/api/strategy/${sid}/fork`, { new_id: newId }),
   deleteRun: (id: string) => del(`/api/backtest/runs/${id}`),
+  shares: (id: string) => get(`/api/backtest/runs/${id}/shares`),
+  createShare: (id: string, ttl = 7) => post(`/api/backtest/runs/${id}/share?ttl_days=${ttl}`),
+  revokeShare: (token: string) => del(`/api/backtest/share/${token}`),
 
   // 因子
   factors: () => get('/api/factors'),
@@ -71,6 +106,13 @@ export const api = {
   walkforward: (body: any) => post('/api/backtest/walkforward', body),
   costSensitivity: (id: string) => get(`/api/backtest/runs/${id}/cost-sensitivity`),
   capacity: (id: string) => get(`/api/backtest/runs/${id}/capacity`),
+
+  // 标的域 / 定时任务 / 分享
+  symbolsStats: () => get('/api/market/symbols/stats'),
+  syncSymbols: () => post('/api/market/symbols/sync'),
+  snapshotUniverse: (indexCode = '000300') => post(`/api/market/universe/snapshot?index_code=${indexCode}`),
+  jobs: () => get('/api/system/jobs'),
+  runJob: () => post('/api/system/jobs/run'),
 
   // 纸面交易
   paperAccounts: () => get('/api/paper/accounts'),

@@ -9,6 +9,7 @@ import logging
 from contextlib import asynccontextmanager
 from pathlib import Path
 
+import asyncio
 import base64
 
 from fastapi import FastAPI, Request
@@ -27,6 +28,9 @@ from app.domains.paper.router import router as paper_router
 from app.domains.strategy.router import router as strategy_router
 from app.domains.strategy.service import seed_defaults
 from app.domains.system.router import router as system_router
+from app.infra import scheduler
+from app.domains.auth import service as _auth
+from app.domains.auth.router import router as auth_router
 from app.infra.db import init_db
 from app.infra.tasks import runner
 
@@ -43,8 +47,18 @@ async def lifespan(app: FastAPI):
     init_db()
     runner.recover_stale()
     seed_defaults()
-    logger.info("QuantLab 启动完成｜数据目录 %s", settings.data_dir)
+
+    task = None
+    if settings.scheduler_enabled:
+        task = asyncio.create_task(scheduler.loop())
+    logger.info("%s 启动完成｜数据目录 %s", settings.app_name, settings.data_dir)
     yield
+    if task:
+        task.cancel()
+        try:
+            await task
+        except asyncio.CancelledError:
+            pass
     logger.info("QuantLab 退出")
 
 
@@ -64,34 +78,68 @@ app.add_middleware(
 )
 
 OPEN_PATHS = ("/api/system/health", "/favicon.ico")
+# /report 由 handler 自己校验分享 token，中间件不再重复拦
+OPEN_PREFIXES = ("/report/",)
 
 
 @app.middleware("http")
-async def basic_auth(request: Request, call_next):
-    """轻量访问控制：设了密码就全线保护（含 /docs、/report），只放行健康检查。
+async def access_control(request: Request, call_next):
+    """访问控制：三种模式，按"麻烦程度"递增自动升级。
 
-    这不是多用户权限系统 —— 单机自用场景下，目的只是别把研究接口暴露在
-    局域网/公网上裸奔。
+    1. `users` 表为空 → 开放（单机自用，localhost）。
+    2. 表里没人但设了 AUTH_PASSWORD → 走 HTTP Basic，兼容老配置。
+    3. 表里有人 → 会话 token（Bearer 或 HttpOnly cookie），并按用户隔离数据。
+
+    中间件在这一层做三件事：解析身份 → 写进 ContextVar → 决定放不放行。
+    业务代码不碰 request，直接 `auth.current_user_id()` 取当前用户。
     """
-    if not settings.auth_password or request.url.path in OPEN_PATHS:
-        return await call_next(request)
+    path = request.url.path
+    auth_svc = _auth
+    token = None
 
     header = request.headers.get("authorization", "")
-    if header.startswith("Basic "):
-        try:
-            raw = base64.b64decode(header[6:]).decode("utf-8")
-            user, _, pwd = raw.partition(":")
-            if user == settings.auth_user and pwd == settings.auth_password:
-                return await call_next(request)
-        except Exception:  # noqa: BLE001
-            pass
+    if header.startswith("Bearer "):
+        token = header[7:].strip()
+    token = token or request.cookies.get("ql_session")
 
-    return PlainTextResponse("需要认证", status_code=401,
-                             headers={"WWW-Authenticate": 'Basic realm="QuantLab"'})
+    user = auth_svc.resolve_session(token)
+    auth_svc.set_current_user(user)
+    try:
+        if path in OPEN_PATHS or path.startswith(OPEN_PREFIXES) or path.startswith("/api/auth/"):
+            # /report 由 handler 自己校验分享 token；/api/auth 是登录入口本身
+            if path.startswith("/report/") and not user:
+                pass
+            return await call_next(request)
+
+        if auth_svc.auth_required():
+            if not user:
+                return JSONResponse({"detail": "未登录或会话已过期"}, status_code=401)
+            return await call_next(request)
+
+        if settings.auth_password:            # 兼容：没人建账号时用 Basic
+            if header.startswith("Basic "):
+                try:
+                    raw = base64.b64decode(header[6:]).decode("utf-8")
+                    u, _, pwd = raw.partition(":")
+                    if u == settings.auth_user and pwd == settings.auth_password:
+                        return await call_next(request)
+                except Exception:  # noqa: BLE001
+                    pass
+            return PlainTextResponse("需要认证", status_code=401,
+                                     headers={"WWW-Authenticate": 'Basic realm="QuantLab"'})
+
+        return await call_next(request)
+    finally:
+        auth_svc.set_current_user(None)
+
+
+@app.exception_handler(PermissionError)
+async def permission_error_handler(request: Request, exc: PermissionError):
+    return JSONResponse({"detail": str(exc) or "没有权限"}, status_code=403)
 
 
 for r in (system_router, market_router, universe_router, strategy_router, backtest_router,
-          experiment_router, factor_router, paper_router, report_router):
+          experiment_router, factor_router, paper_router, report_router, auth_router):
     app.include_router(r)
 
 

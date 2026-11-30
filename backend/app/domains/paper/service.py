@@ -17,6 +17,7 @@ from datetime import date, datetime
 
 import pandas as pd
 
+from app.domains.auth import service as auth
 from app.domains.backtest.context import Context
 from app.domains.backtest.rules import CostConfig, buy_cost, sell_cost
 from app.domains.market import storage
@@ -29,9 +30,23 @@ def _now() -> str:
     return datetime.now().isoformat(timespec="seconds")
 
 
+def _owner_filter() -> str | None:
+    uid = auth.current_user_id()
+    if not uid or auth.is_admin():
+        return None
+    return uid
+
+
 def list_accounts() -> list[dict]:
+    owner = _owner_filter()
+    sql = "SELECT * FROM paper_accounts"
+    args: list = []
+    if owner:
+        sql += " WHERE owner_id=? OR owner_id IS NULL"
+        args.append(owner)
+    sql += " ORDER BY created_at DESC"
     with get_db() as db:
-        rows = db.execute("SELECT * FROM paper_accounts ORDER BY created_at DESC").fetchall()
+        rows = db.execute(sql, args).fetchall()
     out = []
     for r in rows:
         d = dict(r)
@@ -48,9 +63,10 @@ def create_account(strategy_id: str, params: dict, universe: str, cash: float) -
     aid = uuid.uuid4().hex[:12]
     with get_db() as db:
         db.execute(
-            """INSERT INTO paper_accounts(id,strategy_id,params,universe,cash,created_at,updated_at)
-               VALUES(?,?,?,?,?,?,?)""",
-            (aid, strategy_id, json.dumps(params, ensure_ascii=False), universe, cash, _now(), _now()),
+            """INSERT INTO paper_accounts(id,strategy_id,params,universe,cash,created_at,updated_at,owner_id)
+               VALUES(?,?,?,?,?,?,?,?)""",
+            (aid, strategy_id, json.dumps(params, ensure_ascii=False), universe, cash, _now(), _now(),
+             auth.current_user_id() or "local"),
         )
     return get_account(aid)
 

@@ -90,6 +90,40 @@ CREATE TABLE IF NOT EXISTS fundamentals (
     PRIMARY KEY (market, symbol, report_period, announce_date, item)
 );
 
+CREATE TABLE IF NOT EXISTS users (
+    id            TEXT PRIMARY KEY,
+    username      TEXT UNIQUE NOT NULL,
+    display_name  TEXT,
+    password_hash TEXT NOT NULL,
+    role          TEXT DEFAULT 'member',
+    created_at    TEXT
+);
+
+CREATE TABLE IF NOT EXISTS sessions (
+    token      TEXT PRIMARY KEY,
+    user_id    TEXT NOT NULL,
+    created_at TEXT,
+    expires_at TEXT
+);
+
+CREATE TABLE IF NOT EXISTS share_links (
+    token      TEXT PRIMARY KEY,
+    run_id     TEXT NOT NULL,
+    created_at TEXT,
+    expires_at TEXT,
+    created_by TEXT,
+    views      INTEGER DEFAULT 0
+);
+
+CREATE TABLE IF NOT EXISTS job_runs (
+    job        TEXT NOT NULL,
+    run_date   TEXT NOT NULL,
+    status     TEXT,
+    detail     TEXT,
+    created_at TEXT,
+    PRIMARY KEY (job, run_date)
+);
+
 CREATE TABLE IF NOT EXISTS datasets (
     market      TEXT NOT NULL,
     freq        TEXT NOT NULL,
@@ -170,6 +204,13 @@ def _migrate(conn: sqlite3.Connection) -> None:
     sym_cols = {r["name"] for r in conn.execute("PRAGMA table_info(symbols)").fetchall()}
     if "delisted_date" not in sym_cols:
         conn.execute("ALTER TABLE symbols ADD COLUMN delisted_date TEXT")
+
+    # 多用户：老数据统一归到 admin（owner 为空的历史记录 = 迁移前建的）
+    if "user_id" not in cols:
+        conn.execute("ALTER TABLE runs ADD COLUMN user_id TEXT")
+    paper_cols = {r["name"] for r in conn.execute("PRAGMA table_info(paper_accounts)").fetchall()}
+    if "owner_id" not in paper_cols:
+        conn.execute("ALTER TABLE paper_accounts ADD COLUMN owner_id TEXT")
 
 
 @contextmanager

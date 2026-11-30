@@ -68,7 +68,7 @@ def _pct(v) -> str:
     return f"{v * 100:.2f}%"
 
 
-def render(run: dict, metrics: dict, result: dict) -> str:
+def render(run: dict, metrics: dict, result: dict, shared: bool = False) -> str:
     strat = result.get("strategy") or {}
     name = html.escape(str(strat.get("name") or run.get("strategy_id") or ""))
     yearly = result.get("yearly") or []
@@ -127,6 +127,8 @@ def render(run: dict, metrics: dict, result: dict) -> str:
   th, td {{ padding:5px 8px; text-align:right; border-bottom:1px solid #131d33; }}
   th:first-child, td:first-child {{ text-align:left; }}
   th {{ color:#7f90b0; font-weight:500; }}
+  .badge {{ font-size:11.5px; background:#1e3a5f; color:#93c5fd; border-radius:999px;
+            padding:2px 9px; vertical-align:middle; margin-left:8px; }}
   .pos {{ color:#22c55e; }} .neg {{ color:#ef4444; }} .muted {{ color:#475569; }}
   h2 {{ font-size:14.5px; margin:24px 0 6px; color:#c7d2e0; }}
   .card {{ background:#0b1220; border:1px solid #16213a; border-radius:10px; padding:14px 16px; }}
@@ -140,7 +142,7 @@ def render(run: dict, metrics: dict, result: dict) -> str:
   }}
 </style></head>
 <body>
-  <h1>{name} · 回测报告</h1>
+  <h1>{name} · 回测报告{' <span class="badge">只读分享</span>' if shared else ''}</h1>
   <div class="sub">
     <span class="mono">{run.get('id')}</span> ·
     {run.get('start_date')} ~ {run.get('end_date')} ·

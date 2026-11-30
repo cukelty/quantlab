@@ -58,6 +58,37 @@ def cmd_backtest(args) -> int:
     return 0
 
 
+def cmd_symbols(args) -> int:
+    from app.domains.market import universe_sync
+
+    out = {}
+    if args.action in ("sync", "all"):
+        out["symbols"] = universe_sync.sync_symbols()
+    if args.action in ("delisted", "all"):
+        out["delisted"] = universe_sync.sync_delisted()
+    out["stats"] = universe_sync.symbol_stats()
+    print(json.dumps(out, ensure_ascii=False, indent=2))
+    return 0
+
+
+def cmd_universe(args) -> int:
+    from app.domains.market import universe_sync
+
+    if args.action == "snapshot":
+        out = universe_sync.snapshot_index(args.index, args.name)
+    elif args.action == "stats":
+        out = universe_sync.symbol_stats()
+    else:
+        out = sector_help()
+    print(json.dumps(out, ensure_ascii=False, indent=2))
+    return 0
+
+
+def sector_help() -> dict:
+    return {"usage": ["universe snapshot 000300", "universe snapshot 000905 --name zz500",
+                      "universe stats"]}
+
+
 def main(argv: list[str] | None = None) -> int:
     p = argparse.ArgumentParser(prog="quantlab", description="QuantLab CLI")
     sub = p.add_subparsers(dest="cmd", required=True)
@@ -79,6 +110,16 @@ def main(argv: list[str] | None = None) -> int:
     b.add_argument("--start", default="2021-01-01")
     b.add_argument("--end", default=None)
     b.set_defaults(func=cmd_backtest)
+
+    sym = sub.add_parser("symbols", help="同步全市场标的清单 / 退市名单")
+    sym.add_argument("action", choices=["sync", "delisted", "all"], default="all", nargs="?")
+    sym.set_defaults(func=cmd_symbols)
+
+    uni = sub.add_parser("universe", help="成分股快照（PIT 来源）")
+    uni.add_argument("action", choices=["snapshot", "stats"], default="stats", nargs="?")
+    uni.add_argument("index", nargs="?", default="000300")
+    uni.add_argument("--name", default=None)
+    uni.set_defaults(func=cmd_universe)
 
     args = p.parse_args(argv)
     _bootstrap()

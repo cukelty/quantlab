@@ -47,6 +47,11 @@ class Settings(BaseSettings):
     # 平方根冲击成本系数（bps），0 表示关闭
     impact_coef_bps: float = 50.0
 
+    # ---- 定时任务 ----
+    scheduler_enabled: bool = True
+    daily_job_time: str = "17:30"          # 本地时间，收盘后跑
+    daily_universe: str = "hs300"          # 日终增量更新哪个池
+
     # ---- 访问控制 ----
     # 为空表示不启用认证。一旦设置密码，除健康检查外全部要求 HTTP Basic。
     auth_user: str = "quantlab"

@@ -63,7 +63,10 @@ export default function StrategyCenter() {
                   <ThunderboltOutlined style={{ color: '#a855f7', marginRight: 8 }} />
                   {s.name}
                 </span>
-                <Tag color="geekblue" style={{ margin: 0 }}>{s.version || 'untracked'}</Tag>
+                <span style={{ display: 'flex', gap: 6, alignItems: 'center' }}>
+                  {s.owned === false ? <Tag style={{ margin: 0, fontSize: 11 }}>共享·只读</Tag> : null}
+                  <Tag color="geekblue" style={{ margin: 0 }}>{s.version || 'untracked'}</Tag>
+                </span>
               </div>
               <div className="ql-mono" style={{ color: '#62718f', fontSize: 12, margin: '4px 0 8px' }}>{s.id}</div>
               <div style={{ color: '#93a3c2', fontSize: 12.5, minHeight: 36, lineHeight: 1.6 }}>
@@ -77,6 +80,23 @@ export default function StrategyCenter() {
                 <Tag color="cyan" style={{ fontSize: 11 }}>
                   {Object.keys(s.params_schema?.properties || {}).length} 个参数
                 </Tag>
+                {s.owned === false ? (
+                  <Tag
+                    color="orange" style={{ fontSize: 11, cursor: 'pointer' }}
+                    onClick={async (e) => {
+                      e.preventDefault()
+                      e.stopPropagation()
+                      try {
+                        const copy = `${s.id}_mine`
+                        await api.forkStrategy(s.id, copy)
+                        message.success(`已复制为 ${copy}，可以随便改了`)
+                        load()
+                      } catch (err: any) { message.error(err.message) }
+                    }}
+                  >
+                    复制到我的
+                  </Tag>
+                ) : null}
               </div>
             </Card>
           </Link>

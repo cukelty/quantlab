@@ -156,14 +156,35 @@ class Strategy:
 
 ---
 
-## 报告与访问控制
+## 报告、分享与账户
 
 - 回测详情页点「打印报告」→ `/report/{run_id}`，浏览器 `Cmd/Ctrl+P` 存 PDF
-- `backend/.env` 里设 `AUTH_PASSWORD` 后，除健康检查外全部要求 HTTP Basic
+- 点「分享」生成只读链 `?t=<token>`：默认 7 天过期、可撤销、带访问计数。
+  对方只能看这一份报告，看不到代码、数据、任务列表，也改不了任何东西
+- **账户系统**：首次打开 `http://127.0.0.1:8000/login` 会让你建第一个管理员，
+  之后进入"需要登录"模式（在此之前系统完全开放，等同单机自用）
+  - 每个账号有自己的策略仓库（`backend/strategies/u_<id>/`）、回测记录、纸面账户
+  - 内置策略对成员**只读**，卡片上点「复制到我的」变成自己的副本再改
+  - 管理员能看所有人的回测、能建/删用户；登录态是服务端会话表，能随时踢人
+- 只想用老办法（一把密码锁全站、不要用户体系）：`backend/.env` 设 `AUTH_PASSWORD`
+  且不建任何账号即可，退化为 HTTP Basic
 - 长期常驻：`./scripts/install-launchd.sh`（LaunchAgent，开机自启）
 - 日志：`data/logs/quantlab.log`；CI：`.github/workflows/ci.yml`
 
 详见 [docs/07-deploy.md](docs/07-deploy.md)。
+
+## 每日定时任务
+
+收盘后自动往前跑，不用每天手点：
+
+1. 增量更新行情（近 7 天，upsert 合并）
+2. 拍沪深 300 / 中证 500 成分快照（**PIT 只能靠每天累积**）
+3. 所有纸面账户按最新行情走一步
+4. 写一条 `job_runs` 记录
+
+配置：`SCHEDULER_ENABLED`（默认开）、`DAILY_JOB_TIME`（默认 17:30）、`DAILY_UNIVERSE`（默认 hs300）。
+页面入口在「设置 → 每日定时任务」，可看上次结果、可手动补跑（同一天已成功会自动跳过）。
+任务池 `MAX_WORKERS=2`，全市场拉数与回测会互相排队，白天批量拉数据时建议先关掉定时任务。
 
 ## 接口
 
@@ -177,11 +198,17 @@ GET  /api/market/providers          数据源可用性
 POST /api/market/update             触发数据更新（异步任务）
 GET  /api/market/bars               单标的 K 线
 
-GET  /api/strategy                  策略列表
+GET  /api/auth/status               是否需要登录 / 有没有账号
+POST /api/auth/login                登录（返回 Bearer token）
+GET  /api/auth/users                用户列表（管理员）
+
+GET  /api/strategy                  策略列表（私有的排在前面）
+POST /api/strategy/{id}/fork        复制到我的仓库
 PUT  /api/strategy/{id}/code        保存代码（自动 git commit）
 GET  /api/strategy/{id}/versions    版本历史
 
 POST /api/backtest/run              提交回测（异步）
+POST /api/backtest/runs/{id}/share  生成只读分享链接
 GET  /api/backtest/runs/{id}        回测详情（含完整结果）
 POST /api/backtest/sweep            参数扫描（异步）
 GET  /api/experiment/compare        多回测对比
@@ -210,6 +237,10 @@ cp backend/.env.example backend/.env
 | `COMMISSION_RATE` | `0.00025` | 佣金率 |
 | `SLIPPAGE_BPS` | `5` | 滑点（bps） |
 | `MAX_WORKERS` | `2` | 回测并发任务数 |
+| `SCHEDULER_ENABLED` | `true` | 是否启用每日定时任务 |
+| `DAILY_JOB_TIME` | `17:30` | 日终任务触发时间（本地时间） |
+| `DAILY_UNIVERSE` | `hs300` | 日终增量更新哪个池 |
+| `AUTH_PASSWORD` | 空 | 设了就开 HTTP Basic（不建用户时生效） |
 
 ---
 

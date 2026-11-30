@@ -1,11 +1,11 @@
 import {
   ApiOutlined, AreaChartOutlined, DatabaseOutlined, ExperimentOutlined,
-  FundOutlined, HomeOutlined, LineChartOutlined, RocketOutlined, SafetyOutlined, SettingOutlined, ThunderboltOutlined,
+  FundOutlined, HomeOutlined, LineChartOutlined, RocketOutlined, SafetyOutlined, SettingOutlined, ThunderboltOutlined, UserOutlined,
 } from '@ant-design/icons'
-import { Layout, Menu, Spin, Tag } from 'antd'
+import { Dropdown, Layout, Menu, Spin, Tag } from 'antd'
 import { Suspense, lazy, useEffect, useState } from 'react'
 import { Link, Route, Routes, useLocation, useNavigate } from 'react-router-dom'
-import { api } from './api/client'
+import { api, auth } from './api/client'
 
 // 路由级懒加载：首屏只含框架与总览，其余页面按需拉取
 const Overview = lazy(() => import('./pages/Overview'))
@@ -19,6 +19,7 @@ const Validation = lazy(() => import('./pages/Validation'))
 const PaperTrade = lazy(() => import('./pages/PaperTrade'))
 const Experiments = lazy(() => import('./pages/Experiments'))
 const Settings = lazy(() => import('./pages/Settings'))
+const Login = lazy(() => import('./pages/Login'))
 
 const { Sider, Header, Content } = Layout
 
@@ -38,10 +39,21 @@ export default function App() {
   const nav = useNavigate()
   const loc = useLocation()
   const [latest, setLatest] = useState<string>('—')
+  const [me, setMe] = useState<any>(null)
 
   useEffect(() => {
+    if (loc.pathname.startsWith('/login')) return
     api.dashboard().then((d) => setLatest(d.latest_data || '无数据')).catch(() => {})
+    api.me().then(setMe).catch(() => {})
   }, [loc.pathname])
+
+  if (loc.pathname.startsWith('/login')) {
+    return (
+      <Suspense fallback={<div style={{ padding: 80, textAlign: 'center' }}><Spin /></div>}>
+        <Routes><Route path="/login" element={<Login />} /></Routes>
+      </Suspense>
+    )
+  }
 
   const selected = NAV.find((n) => n.key !== '/' && loc.pathname.startsWith(n.key))?.key || '/'
 
@@ -80,6 +92,21 @@ export default function App() {
             <Tag color="geekblue" style={{ margin: 0 }}>
               <ApiOutlined /> <Link to="/settings" style={{ color: 'inherit' }}>API 文档 /docs</Link>
             </Tag>
+            {me?.authenticated ? (
+              <Dropdown
+                menu={{
+                  items: [{ key: 'logout', label: '退出登录' }],
+                  onClick: () => {
+                    api.logout().finally(() => { auth.clear(); location.href = '/login' })
+                  },
+                }}
+              >
+                <Tag color="purple" style={{ margin: 0, cursor: 'pointer' }}>
+                  <UserOutlined /> {me.display_name || me.username}
+                  {me.role === 'admin' ? ' · 管理员' : ''}
+                </Tag>
+              </Dropdown>
+            ) : null}
           </div>
         </Header>
         <Content className="ql-content">
@@ -96,6 +123,7 @@ export default function App() {
             <Route path="/paper" element={<PaperTrade />} />
             <Route path="/experiments" element={<Experiments />} />
             <Route path="/settings" element={<Settings />} />
+            <Route path="/login" element={<Login />} />
           </Routes>
           </Suspense>
         </Content>

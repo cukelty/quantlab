@@ -15,6 +15,7 @@ from app.domains.backtest.rules import CostConfig
 from app.domains.market import service as market_service
 from app.domains.market import storage
 from app.domains.strategy import loader
+from app.domains.auth import service as auth
 from app.domains.strategy import service as strategy_service
 from app.infra.db import get_db
 from app.infra.tasks import TaskContext, runner
@@ -117,11 +118,12 @@ def run_backtest_task(ctx: TaskContext, payload: dict) -> dict:
     with get_db() as db:
         db.execute(
             """INSERT INTO runs(id,strategy_id,strategy_version,engine_version,params,universe,
-                 start_date,end_date,cost_config,data_snapshot,status,created_at)
-               VALUES(?,?,?,?,?,?,?,?,?,?,?,?)
+                 start_date,end_date,cost_config,data_snapshot,status,created_at,user_id)
+               VALUES(?,?,?,?,?,?,?,?,?,?,?,?,?)
                ON CONFLICT(id) DO UPDATE SET status='running', created_at=excluded.created_at""",
             (run_id, sid, version, ENGINE_VERSION, json.dumps(params, ensure_ascii=False),
-             universe, start, end, json.dumps(cost.to_dict()), data_snapshot_id(), "running", _now()),
+             universe, start, end, json.dumps(cost.to_dict()), data_snapshot_id(), "running", _now(),
+             auth.current_user_id() or "local"),
         )
 
     weights = _generate(panel, symbols, sid, params, ctx)
@@ -144,6 +146,8 @@ def run_backtest_task(ctx: TaskContext, payload: dict) -> dict:
     payload_out = {
         "run_id": run_id,
         "engine_version": ENGINE_VERSION,
+        # 哪个引擎跑的必须留痕：loop 和 vector 的成交假设略有差别，数字不能"来源不明"
+        "engine": engine,
         "strategy": {"id": sid, "name": meta.get("name"), "version": version},
         "params": params,
         "universe": universe,
@@ -247,12 +251,26 @@ def submit_sweep(strategy_id: str, params: dict, param_grid: dict, universe: str
     )
 
 
+def _visible_owner() -> str | None:
+    """当前会话能看谁的数据：管理员/单机模式返回 None（不过滤），普通用户返回自己的 id。"""
+    uid = auth.current_user_id()
+    if not uid or auth.is_admin():
+        return None
+    return uid
+
+
 def list_runs(limit: int = 50, strategy_id: str | None = None) -> list[dict]:
     q = "SELECT * FROM runs "
-    args: list = []
+    where, args = [], []
+    owner = _visible_owner()
+    if owner:
+        where.append("user_id=?")
+        args.append(owner)
     if strategy_id:
-        q += "WHERE strategy_id=? "
+        where.append("strategy_id=?")
         args.append(strategy_id)
+    if where:
+        q += "WHERE " + " AND ".join(where) + " "
     q += "ORDER BY created_at DESC LIMIT ?"
     args.append(limit)
     with get_db() as db:
@@ -270,10 +288,13 @@ def list_runs(limit: int = 50, strategy_id: str | None = None) -> list[dict]:
     return out
 
 
-def get_run(run_id: str) -> dict | None:
+def get_run(run_id: str, enforce: bool = True) -> dict | None:
     with get_db() as db:
         row = db.execute("SELECT * FROM runs WHERE id=?", (run_id,)).fetchone()
     if not row:
+        return None
+    owner = _visible_owner() if enforce else None
+    if owner and row["user_id"] not in (owner, "local"):
         return None
     d = dict(row)
     for k in ("params", "cost_config", "metrics"):
@@ -289,6 +310,9 @@ def get_run(run_id: str) -> dict | None:
 
 
 def delete_run(run_id: str) -> bool:
+    run = get_run(run_id)
+    if not run:
+        raise PermissionError("回测不存在或无权访问")
     with get_db() as db:
         db.execute("DELETE FROM runs WHERE id=?", (run_id,))
     d = settings.run_dir / run_id

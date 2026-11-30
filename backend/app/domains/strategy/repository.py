@@ -22,9 +22,45 @@ def strategy_root() -> Path:
     return settings.strategy_dir
 
 
-def path_of(sid: str) -> Path:
+def root_for(owner: str | None) -> Path:
+    """owner=None → 共享（内置/管理员）仓库；owner=uid → 该用户私有仓库。
+
+    B 档多用户的落点就在这里：**每个人一个目录、一个 git 历史**。
+    内置策略对普通用户只读，用户改出来的是自己的副本，谁也不会覆盖谁。
+    """
+    base = strategy_root()
+    if not owner:
+        return base
+    d = base / f"u_{owner}"
+    d.mkdir(parents=True, exist_ok=True)
+    return d
+
+
+def path_of(sid: str, owner: str | None = None) -> Path:
     if not SID_RE.match(sid):
         raise ValueError(f"非法策略 ID: {sid}")
+    return root_for(owner) / sid
+
+
+def _git_rel(d: Path) -> str | None:
+    """策略目录相对仓库根。测试会把策略目录指到临时目录，那时没有 git，返回 None。"""
+    try:
+        return str(d.relative_to(PROJECT_DIR))
+    except ValueError:
+        return None
+
+
+def resolve_path(sid: str) -> Path:
+    """按"先私有、后共享"的顺序找策略目录（读路径都走这里）。"""
+    if not SID_RE.match(sid):
+        raise ValueError(f"非法策略 ID: {sid}")
+    from app.domains.auth import service as auth
+
+    uid = auth.current_user_id()
+    if uid:
+        own = root_for(uid) / sid
+        if (own / "meta.json").exists():
+            return own
     return strategy_root() / sid
 
 
@@ -37,7 +73,7 @@ def _git(*args: str) -> tuple[int, str]:
 
 
 def read_meta(sid: str) -> dict:
-    p = path_of(sid) / "meta.json"
+    p = resolve_path(sid) / "meta.json"
     if not p.exists():
         raise FileNotFoundError(sid)
     return json.loads(p.read_text(encoding="utf-8"))
@@ -45,34 +81,39 @@ def read_meta(sid: str) -> dict:
 
 def write_meta(sid: str, meta: dict) -> None:
     meta["updated_at"] = datetime.now().isoformat(timespec="seconds")
-    (path_of(sid) / "meta.json").write_text(
+    (resolve_path(sid) / "meta.json").write_text(
         json.dumps(meta, ensure_ascii=False, indent=2), encoding="utf-8"
     )
 
 
 def read_code(sid: str) -> str:
-    p = path_of(sid) / "strategy.py"
+    p = resolve_path(sid) / "strategy.py"
     if not p.exists():
         raise FileNotFoundError(sid)
     return p.read_text(encoding="utf-8")
 
 
 def write_code(sid: str, code: str) -> None:
-    (path_of(sid) / "strategy.py").write_text(code, encoding="utf-8")
+    (resolve_path(sid) / "strategy.py").write_text(code, encoding="utf-8")
 
 
-def create(sid: str, meta: dict, code: str) -> None:
-    d = path_of(sid)
+def create(sid: str, meta: dict, code: str, owner: str | None = None) -> None:
+    d = path_of(sid, owner)
+    # 只拦"自己这一层已存在"：用户可以用同名策略覆盖内置策略（存的是自己那份副本，
+    # 内置版本不动），这是有意的——改内置策略最自然的方式就是同名 fork。
     if d.exists():
         raise FileExistsError(sid)
     d.mkdir(parents=True)
-    write_meta(sid, meta)
-    write_code(sid, code)
+    meta = {**meta, "updated_at": datetime.now().isoformat(timespec="seconds")}
+    (d / "meta.json").write_text(json.dumps(meta, ensure_ascii=False, indent=2), encoding="utf-8")
+    (d / "strategy.py").write_text(code, encoding="utf-8")
 
 
-def list_all() -> list[dict]:
+def _scan(root: Path, owned: bool) -> list[dict]:
+    if not root.exists():
+        return []
     out = []
-    for d in sorted(strategy_root().iterdir()):
+    for d in sorted(root.iterdir()):
         if not d.is_dir() or not (d / "meta.json").exists():
             continue
         try:
@@ -81,8 +122,22 @@ def list_all() -> list[dict]:
             continue
         meta["id"] = d.name
         meta["params_schema"] = meta.get("params_schema") or {"type": "object", "properties": {}}
+        meta["owned"] = owned                     # 前端据此决定"可编辑 / 只读复制"
         out.append(meta)
     return out
+
+
+def list_all() -> list[dict]:
+    """共享策略 + 当前用户私有策略；同 id 时私有版本覆盖共享版本。"""
+    from app.domains.auth import service as auth
+
+    uid = auth.current_user_id()
+    # 单机模式（还没建任何账号）或管理员：共享策略也是可写的，不要给用户看一排"只读"
+    shared_editable = not auth.auth_required() or auth.is_admin()
+    own = _scan(root_for(uid), True) if uid else []
+    own_ids = {m["id"] for m in own}
+    shared = [m for m in _scan(strategy_root(), shared_editable) if m["id"] not in own_ids]
+    return own + shared
 
 
 # ---------------------------------------------------------------- Git
@@ -91,7 +146,9 @@ def commit_strategy(sid: str, message: str) -> str | None:
     """保存即提交：只提交该策略目录，不碰工作区其它改动。"""
     if not settings.strategy_git_commit:
         return None
-    rel = f"backend/strategies/{sid}"
+    rel = _git_rel(resolve_path(sid))
+    if not rel:
+        return None
     code, out = _git("add", "--", rel)
     if code != 0:
         return None
@@ -103,12 +160,17 @@ def commit_strategy(sid: str, message: str) -> str | None:
 
 
 def head_version(sid: str) -> str:
-    code, out = _git("log", "-1", "--format=%h", "--", f"backend/strategies/{sid}")
+    rel = _git_rel(resolve_path(sid))
+    if not rel:
+        return "untracked"
+    code, out = _git("log", "-1", "--format=%h", "--", rel)
     return out.splitlines()[0] if code == 0 and out else "untracked"
 
 
 def history(sid: str, limit: int = 20) -> list[dict]:
-    rel = f"backend/strategies/{sid}"
+    rel = _git_rel(resolve_path(sid))
+    if not rel:
+        return []
     code, out = _git("log", f"-{limit}", "--format=%h|%ad|%s", "--date=format:%Y-%m-%d %H:%M", "--", rel)
     if code != 0 or not out:
         return []
@@ -123,10 +185,16 @@ def history(sid: str, limit: int = 20) -> list[dict]:
 def file_at_commit(sid: str, commit: str, filename: str = "strategy.py") -> str | None:
     if not re.match(r"^[0-9a-f]{4,40}$", commit):
         return None
-    code, out = _git("show", f"{commit}:backend/strategies/{sid}/{filename}")
+    rel = _git_rel(resolve_path(sid))
+    if not rel:
+        return None
+    code, out = _git("show", f"{commit}:{rel}/{filename}")
     return out if code == 0 else None
 
 
 def diff_against_head(sid: str) -> str:
-    code, out = _git("diff", "HEAD", "--", f"backend/strategies/{sid}/strategy.py")
+    rel = _git_rel(resolve_path(sid))
+    if not rel:
+        return ""
+    code, out = _git("diff", "HEAD", "--", f"{rel}/strategy.py")
     return out if code == 0 else ""

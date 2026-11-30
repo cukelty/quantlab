@@ -32,6 +32,23 @@ def config():
     }
 
 
+@router.get("/jobs", summary="定时任务执行记录")
+def jobs():
+    from app.infra import scheduler
+
+    return {"last": scheduler.last_run(),
+            "config": {"enabled": settings.scheduler_enabled,
+                       "daily_time": settings.daily_job_time,
+                       "universe": settings.daily_universe}}
+
+
+@router.post("/jobs/run", summary="手动触发日终任务（排障/补跑用）")
+def run_job(force: bool = True, universe: str | None = None):
+    from app.infra import scheduler
+
+    return scheduler.run_daily(universe=universe, force=force)
+
+
 @router.get("/dashboard", summary="首页概览")
 def dashboard():
     cov = coverage()

@@ -1,13 +1,28 @@
-import { ApiOutlined, GithubOutlined, InfoCircleOutlined } from '@ant-design/icons'
-import { Card, Descriptions, Tag, Typography } from 'antd'
+import { ApiOutlined, GithubOutlined, InfoCircleOutlined, SyncOutlined } from '@ant-design/icons'
+import { Button, Card, Descriptions, Form, Input, Modal, Popconfirm, Select, Space, Table, Tag, Typography, message } from 'antd'
 import { useEffect, useState } from 'react'
 import { api } from '../api/client'
 
 export default function Settings() {
   const [cfg, setCfg] = useState<any>(null)
+  const [jobs, setJobs] = useState<any>(null)
+  const [busy, setBusy] = useState(false)
+  const [me, setMe] = useState<any>(null)
+  const [users, setUsers] = useState<any[]>([])
+  const [open, setOpen] = useState(false)
+  const [form] = Form.useForm()
+
+  const loadUsers = () => {
+    api.me().then(setMe).catch(() => {})
+    api.users().then(setUsers).catch(() => setUsers([]))
+  }
+
+  const loadJobs = () => api.jobs().then(setJobs).catch(() => {})
 
   useEffect(() => {
     api.config().then(setCfg).catch(() => {})
+    loadJobs()
+    loadUsers()
   }, [])
 
   const cost = cfg?.cost || {}
@@ -27,6 +42,64 @@ export default function Settings() {
           { key: '6', label: '任务类型', children: (cfg?.task_types || []).join(' / ') },
         ]} />
       </Card>
+
+      <Card
+        className="panel"
+        title="每日定时任务"
+        style={{ marginBottom: 16 }}
+        extra={<span style={{ color: '#64748b', fontSize: 12 }}>收盘后自动跑：增量行情 → 成分快照 → 纸面账户走一步</span>}
+      >
+        <Descriptions column={3} size="small" bordered items={[
+          { key: '1', label: '状态', children: jobs?.config?.enabled ? <Tag color="green">已启用</Tag> : <Tag>已关闭</Tag> },
+          { key: '2', label: '触发时间', children: `${jobs?.config?.daily_time || '—'}（每天，周末跳过）` },
+          { key: '3', label: '默认标的池', children: jobs?.config?.universe || '—' },
+          { key: '4', label: '上次执行', children: jobs?.last?.run_date || '还没跑过' },
+          { key: '5', label: '结果', children: jobs?.last?.status ? <Tag color={jobs.last.status === 'success' ? 'green' : 'red'}>{jobs.last.status}</Tag> : '—' },
+          { key: '6', label: '说明', children: <span style={{ fontSize: 12 }}>{jobs?.last?.detail || '—'}</span> },
+        ]} />
+        <Space style={{ marginTop: 12 }}>
+          <Button icon={<SyncOutlined />} loading={busy} onClick={async () => {
+            setBusy(true)
+            try { const r = await api.runJob(); message.success(`补跑完成：${r.status}`); loadJobs() }
+            catch (e: any) { message.error(e.message) } finally { setBusy(false) }
+          }}>立即补跑一次</Button>
+          <span style={{ color: '#5d6c8a', fontSize: 12 }}>同一天已成功过的会自动跳过；补跑永远强制重跑。</span>
+        </Space>
+      </Card>
+
+      {me?.authenticated && me?.role === 'admin' ? (
+        <Card
+          className="panel"
+          title="账户与成员"
+          style={{ marginBottom: 16 }}
+          extra={<Button size="small" onClick={() => { form.resetFields(); setOpen(true) }}>新建用户</Button>}
+        >
+          <Table
+            size="small" rowKey="id" pagination={false} dataSource={users}
+            columns={[
+              { title: '用户名', dataIndex: 'username' },
+              { title: '显示名', dataIndex: 'display_name' },
+              { title: '角色', dataIndex: 'role', width: 90, render: (v: string) => <Tag color={v === 'admin' ? 'purple' : 'default'}>{v === 'admin' ? '管理员' : '成员'}</Tag> },
+              { title: '回测数', dataIndex: 'runs', width: 80 },
+              { title: '创建时间', dataIndex: 'created_at', width: 170 },
+              {
+                title: '', width: 70,
+                render: (_: any, r: any) => r.id === me?.id ? <Tag>本人</Tag> : (
+                  <Popconfirm title={`删除用户 ${r.username}？`} description="其回测记录会保留但不再可见。" onConfirm={async () => {
+                    await api.deleteUser(r.id); loadUsers(); message.success('已删除')
+                  }}>
+                    <Button size="small" type="text" danger>删除</Button>
+                  </Popconfirm>
+                ),
+              },
+            ]}
+          />
+          <div style={{ color: '#5d6c8a', fontSize: 11.5, marginTop: 10, lineHeight: 1.7 }}>
+            每个用户有独立的策略仓库、回测记录和纸面账户；内置策略对成员只读，成员复制一份再改。
+            管理员能看到全部回测。
+          </div>
+        </Card>
+      ) : null}
 
       <Card className="panel" title="默认成本模型（A 股）" style={{ marginBottom: 16 }}>
         <Descriptions column={3} size="small" bordered items={[
@@ -56,6 +129,38 @@ export default function Settings() {
           把回测跑通、纸面验证过再谈实盘，是成本最低的顺序。
         </Typography.Paragraph>
       </Card>
+
+      <Modal
+        title="新建用户"
+        open={open}
+        onCancel={() => setOpen(false)}
+        onOk={async () => {
+          const v = await form.validateFields()
+          try {
+            await api.createUser(v)
+            message.success(`已创建 ${v.username}`)
+            setOpen(false)
+            loadUsers()
+          } catch (e: any) { message.error(e.message) }
+        }}
+        okText="创建"
+      >
+        <Form form={form} layout="vertical" initialValues={{ role: 'member' }}>
+          <Form.Item name="username" label="用户名" rules={[{ required: true, min: 2 }]}>
+            <Input placeholder="英文小写，比如 zhang" />
+          </Form.Item>
+          <Form.Item name="display_name" label="显示名"><Input placeholder="可选" /></Form.Item>
+          <Form.Item name="password" label="初始密码" rules={[{ required: true, min: 6, message: '至少 6 位' }]}>
+            <Input.Password />
+          </Form.Item>
+          <Form.Item name="role" label="角色">
+            <Select options={[
+              { value: 'member', label: '成员（只看自己的数据）' },
+              { value: 'admin', label: '管理员（能看所有人）' },
+            ]} />
+          </Form.Item>
+        </Form>
+      </Modal>
     </div>
   )
 }

@@ -12,43 +12,20 @@ merge，在线程模型下会把 worker 永久占死，2 个 worker 满了平台
 """
 from __future__ import annotations
 
+import json
 import logging
-import multiprocessing as mp
 import pickle
+import subprocess
+import sys
+import tempfile
+from pathlib import Path
 from typing import Any
 
 import pandas as pd
 
-from app.core.config import settings
+from app.core.config import BACKEND_DIR, settings
 
 logger = logging.getLogger(__name__)
-
-
-def _child(panel_blob: bytes, sid: str, params: dict, out_q) -> None:
-    try:
-        import resource
-
-        try:
-            limit = int(settings.strategy_mem_limit_mb) * 1024 * 1024
-            resource.setrlimit(resource.RLIMIT_AS, (limit, limit))
-        except Exception:  # noqa: BLE001
-            pass                          # macOS 上可能不生效，忽略
-
-        panel = pickle.loads(panel_blob)
-        from app.domains.backtest.context import Context
-        from app.domains.strategy import loader
-        from app.domains.strategy.repository import path_of
-
-        module = loader.load_module(path_of(sid) / "strategy.py", sid)
-        strat = loader.instantiate(module, params)
-        calendar = panel["open"].index
-        ctx = Context(params=params, data=panel, calendar=calendar, meta={"isolated": True})
-        result = strat.generate(ctx)
-        out_q.put(("ok", result))
-    except BaseException as exc:  # noqa: BLE001  含 SystemExit / MemoryError
-        import traceback
-
-        out_q.put(("err", f"{type(exc).__name__}: {exc}\n{traceback.format_exc()[-1500:]}"))
 
 
 def generate_weights(
@@ -57,50 +34,53 @@ def generate_weights(
     params: dict,
     timeout: int | None = None,
 ) -> Any:
-    """在独立子进程中执行策略，返回其权重矩阵。超时即强杀。"""
+    """在独立子进程里跑策略，返回权重矩阵。超时即强杀。
+
+    传输走临时文件（panel 进、weights 出），不走管道：300 只 × 8 年的 panel
+    序列化后远超管道缓冲，之前的 mp.Queue 版本在真实数据量下会双方互等卡死。
+    """
     timeout = int(timeout or settings.task_timeout_seconds)
-    ctx_mp = mp.get_context("spawn")
-    out_q = ctx_mp.Queue()
-    proc = ctx_mp.Process(
-        target=_child,
-        args=(pickle.dumps(panel, protocol=pickle.HIGHEST_PROTOCOL), sid, params, out_q),
-        daemon=True,
-    )
-    proc.start()
-    proc.join(timeout)
-    if proc.is_alive():
-        proc.terminate()
-        proc.join(3)
-        if proc.is_alive():
-            proc.kill()
-            proc.join(2)
-        raise TimeoutError(f"策略执行超过 {timeout} 秒，已强制终止（可能是死循环或数据量过大）")
+    with tempfile.TemporaryDirectory(prefix="ql_sbx_") as tmp:
+        panel_path = Path(tmp) / "panel.pkl"
+        out_path = Path(tmp) / "out.pkl"
+        with open(panel_path, "wb") as f:
+            pickle.dump(panel, f, protocol=pickle.HIGHEST_PROTOCOL)
 
-    try:
-        status, payload = out_q.get(timeout=10)
-    except Exception:  # noqa: BLE001
-        raise RuntimeError(f"策略进程异常退出（exitcode={proc.exitcode}），通常是内存不足")
-    finally:
-        out_q.close()
+        cmd = [sys.executable, "-m", "app.domains.backtest.worker",
+               str(panel_path), sid, str(out_path), json.dumps(params, ensure_ascii=False)]
+        try:
+            proc = subprocess.run(
+                cmd, cwd=str(BACKEND_DIR), capture_output=True, text=True, timeout=timeout,
+            )
+        except subprocess.TimeoutExpired:
+            raise TimeoutError(
+                f"策略执行超过 {timeout} 秒，已强制终止（可能是死循环或数据量过大）"
+            ) from None
 
-    if status == "err":
-        raise RuntimeError(f"策略执行失败：{payload}")
-    return payload
+        if not out_path.exists():
+            tail = (proc.stderr or proc.stdout or "").strip()[-800:]
+            raise RuntimeError(
+                f"策略进程异常退出（exitcode={proc.returncode}）：{tail or '无输出'}，"
+                "通常是内存不足或策略代码在 import 阶段就报错"
+            )
+
+        with open(out_path, "rb") as f:
+            payload = pickle.load(f)
+
+    if not payload.get("ok"):
+        raise RuntimeError(f"策略执行失败：{payload.get('error')}\n{payload.get('traceback', '')}")
+    return payload["result"]
 
 
 def isolation_available() -> tuple[bool, str]:
+    """快速自检：空 panel 也能跑通，说明子进程链路是好的。"""
+    import numpy as np
+
+    idx = pd.bdate_range("2024-01-01", periods=30)
+    panel = {k: pd.DataFrame(np.ones((30, 1)), index=idx, columns=["600519"])
+             for k in ("open", "high", "low", "close", "close_adj", "volume", "amount")}
     try:
-        ctx_mp = mp.get_context("spawn")
-        q = ctx_mp.Queue()
-        p = ctx_mp.Process(target=_noop, args=(q,), daemon=True)
-        p.start()
-        p.join(10)
-        ok = q.get(timeout=3)
-        q.close()
-        return (True, "子进程隔离可用") if ok == "ok" else (False, "子进程通信异常")
+        generate_weights(panel, "buy_hold", {}, timeout=60)
+        return True, "子进程隔离可用"
     except Exception as exc:  # noqa: BLE001
         return False, f"子进程隔离不可用: {exc}"
-
-
-def _noop(q) -> None:
-    q.put("ok")

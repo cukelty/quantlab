@@ -6,25 +6,75 @@ from datetime import date
 from app.core.config import settings
 from app.domains.market import storage
 from app.domains.market.providers import (
-    DEMO_UNIVERSE, DataProvider, SymbolInfo, get_provider, provider_status,
+    DataProvider, SymbolInfo, base_symbols, board_of, get_provider, provider_status,
 )
 from app.infra.db import get_db
 from app.infra.tasks import TaskContext, runner
 
 
 def resolve_universe(universe: str) -> list[SymbolInfo]:
-    """把标的池名称解析成标的列表（不联网，只读本地注册表）。"""
+    """把标的池名称解析成标的列表（只读本地注册表，不联网）。
+
+    支持的写法：
+    - `demo`            30 只演示池（固定，不随全市场同步而膨胀）
+    - `all`             全部在市标的（清单已同步时约 5500 只）
+    - `index:000300`    指数成分，按 universe_members 的时点区间取（需先拍快照）
+    - `hs300`/`zz500`   上面两个常用池的别名
+    - `custom:600519,000001`  临时指定
+    """
+    alias = {"hs300": "index:000300", "zz500": "index:000905", "zz1000": "index:000852"}
+
     with get_db() as db:
         if universe == "custom" or universe.startswith("custom:"):
             codes = [c.strip() for c in universe.split(":", 1)[1].split(",")] if ":" in universe else []
-            return [SymbolInfo(symbol=c, name=c) for c in codes if c]
+            return [SymbolInfo(symbol=c, name=c, exchange=board_of(c)[0], board=board_of(c)[1])
+                    for c in codes if c]
+
+        if universe == "demo":
+            return base_symbols("demo")
+
+        key = alias.get(universe, universe)
+
+        if key.startswith("index:"):
+            today = date.today().isoformat()
+            rows = db.execute(
+                """SELECT m.symbol AS symbol, COALESCE(s.name, m.symbol) AS name,
+                          COALESCE(s.exchange,'SH') AS exchange, COALESCE(s.board,'main') AS board
+                   FROM universe_members m
+                   LEFT JOIN symbols s ON s.market='cn' AND s.symbol=m.symbol
+                   WHERE m.universe=? AND m.start_date<=? AND (m.end_date IS NULL OR m.end_date>=?)
+                   ORDER BY m.symbol""",
+                (key, today, today),
+            ).fetchall()
+            if not rows:
+                raise ValueError(
+                    f"标的池 {key} 还没有成分快照。请先执行 `python -m app.cli universe snapshot "
+                    f"{key.split(':', 1)[1]}`（或在数据中心点「同步成分」）"
+                )
+            return [SymbolInfo(symbol=r["symbol"], name=r["name"],
+                               exchange=r["exchange"], board=r["board"]) for r in rows]
+
+        if key == "all":
+            rows = db.execute(
+                """SELECT symbol,name,exchange,board FROM symbols
+                   WHERE market='cn' AND COALESCE(is_active,1)=1 ORDER BY symbol"""
+            ).fetchall()
+            if rows:
+                return [SymbolInfo(symbol=r["symbol"], name=r["name"], exchange=r["exchange"],
+                                   board=r["board"]) for r in rows]
+            return base_symbols("demo")
+
+        # 其余池名：若快照表里有同名池，按快照取；否则退回演示池
+        today = date.today().isoformat()
         rows = db.execute(
-            "SELECT symbol,name,exchange,board FROM symbols WHERE market='cn' ORDER BY symbol"
+            """SELECT symbol FROM universe_members
+               WHERE universe=? AND start_date<=? AND (end_date IS NULL OR end_date>=?)
+               ORDER BY symbol""",
+            (key, today, today),
         ).fetchall()
-    if rows:
-        return [SymbolInfo(symbol=r["symbol"], name=r["name"], exchange=r["exchange"],
-                           board=r["board"]) for r in rows]
-    return [SymbolInfo(symbol=s, name=n) for s, n in DEMO_UNIVERSE]
+        if rows:
+            return [SymbolInfo(symbol=r["symbol"], name=r["symbol"]) for r in rows]
+    return base_symbols("demo")
 
 
 def update_symbols_table(infos: list[SymbolInfo]) -> None:
@@ -64,7 +114,17 @@ def run_update(ctx: TaskContext, payload: dict) -> dict:
         fallback = True
 
     ctx.report(3, f"解析标的池 {universe} ...")
-    infos = prov.list_symbols(universe, sample)
+    # 优先用本地池定义：保证"抓进来的标的"和"回测时解析出的标的"是同一份，
+    # 否则会出现"抓了 300 只、回测只用 30 只"这种静默不一致。
+    infos = []
+    try:
+        infos = resolve_universe(universe)
+    except ValueError as exc:
+        ctx.log(f"本地池解析失败（{exc}），改由数据源解析")
+    if not infos:
+        infos = prov.list_symbols(universe, sample)
+    if universe == "demo":
+        infos = infos[:sample]
     if not infos:
         return {"updated": 0, "message": "标的池为空"}
     update_symbols_table(infos)

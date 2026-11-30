@@ -1,0 +1,93 @@
+"""认证与用户管理接口。"""
+from __future__ import annotations
+
+from fastapi import APIRouter, HTTPException, Request
+from pydantic import BaseModel, Field
+
+from app.domains.auth import service as auth
+
+router = APIRouter(prefix="/api/auth", tags=["账户"])
+
+
+class LoginRequest(BaseModel):
+    username: str
+    password: str
+
+
+class UserRequest(BaseModel):
+    username: str = Field(..., min_length=2, max_length=32)
+    password: str = Field(..., min_length=6)
+    role: str = "member"
+    display_name: str | None = None
+
+
+class PasswordRequest(BaseModel):
+    password: str = Field(..., min_length=6)
+
+
+@router.get("/status", summary="系统是否需要登录（前端启动时判断）")
+def status():
+    return {"auth_required": auth.auth_required(), "users": auth.count_users()}
+
+
+@router.post("/login", summary="登录，返回会话 token")
+def login(body: LoginRequest):
+    try:
+        r = auth.login(body.username, body.password)
+    except ValueError as e:
+        raise HTTPException(401, str(e)) from e
+    return r
+
+
+@router.post("/logout", summary="登出（作废当前会话）")
+def logout(request: Request, token: str | None = None):
+    if not token:
+        header = request.headers.get("authorization", "")
+        token = header[7:].strip() if header.startswith("Bearer ") else request.cookies.get("ql_session")
+    auth.logout(token)
+    return {"ok": True}
+
+
+@router.get("/me", summary="当前登录用户")
+def me():
+    u = auth.current_user()
+    if not u:
+        return {"authenticated": False}
+    return {"authenticated": True, **u, "auth_required": auth.auth_required()}
+
+
+@router.get("/users", summary="用户列表（管理员）")
+def users():
+    if not auth.is_admin():
+        raise HTTPException(403, "需要管理员权限")
+    return auth.list_users()
+
+
+@router.post("/users", summary="新建用户（管理员；表为空时任何人可建第一个管理员）")
+def create_user(body: UserRequest):
+    if auth.count_users() > 0 and not auth.is_admin():
+        raise HTTPException(403, "需要管理员权限")
+    try:
+        return auth.create_user(body.username, body.password, body.role, body.display_name)
+    except ValueError as e:
+        raise HTTPException(400, str(e)) from e
+
+
+@router.post("/users/{uid}/password", summary="重置密码（管理员或本人）")
+def reset_password(uid: str, body: PasswordRequest):
+    me_ = auth.current_user()
+    if not (auth.is_admin() or (me_ and me_["id"] == uid)):
+        raise HTTPException(403, "需要管理员权限")
+    auth.set_password(uid, body.password)
+    return {"ok": True}
+
+
+@router.delete("/users/{uid}", summary="删除用户（管理员）")
+def delete_user(uid: str):
+    if not auth.is_admin():
+        raise HTTPException(403, "需要管理员权限")
+    me_ = auth.current_user()
+    if me_ and me_["id"] == uid:
+        raise HTTPException(400, "不能删除自己")
+    auth.delete_user(uid)
+    return {"ok": True}

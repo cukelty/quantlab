@@ -1,5 +1,5 @@
-import { ArrowLeftOutlined, DeleteOutlined, DownloadOutlined } from '@ant-design/icons'
-import { Button, Card, Col, Descriptions, Popconfirm, Row, Space, Table, Tabs, Tag, message } from 'antd'
+import { ArrowLeftOutlined, DeleteOutlined, DownloadOutlined, LinkOutlined } from '@ant-design/icons'
+import { Button, Card, Col, Descriptions, Input, Modal, Popconfirm, Row, Space, Table, Tabs, Tag, message } from 'antd'
 import { useEffect, useMemo, useState } from 'react'
 import { Link, useNavigate, useParams } from 'react-router-dom'
 import { api, fmtMoney, fmtNum, fmtPct } from '../api/client'
@@ -25,6 +25,8 @@ export default function RunDetail() {
   const [cost, setCost] = useState<any[] | null>(null)
   const [cap, setCap] = useState<any[] | null>(null)
   const [busy, setBusy] = useState<string>('')
+  const [shareOpen, setShareOpen] = useState(false)
+  const [shares, setShares] = useState<any[]>([])
 
   useEffect(() => {
     api.run(id).then(setRun).catch((e) => message.error(e.message))
@@ -121,10 +123,19 @@ export default function RunDetail() {
             {run.start_date} ~ {run.end_date} · 标的 {res?.symbols?.length ?? 0} 只 ·
             数据快照 <span className="ql-mono">{run.data_snapshot}</span> ·
             策略版本 <Tag style={{ marginLeft: 4 }}>{run.strategy_version}</Tag>
+            {res?.engine ? (
+              <Tag color={res.engine === 'vector' ? 'gold' : 'default'} style={{ marginLeft: 6 }}>
+                {res.engine === 'vector' ? '向量化引擎（快，近似）' : '逐日引擎（慢，精确）'}
+              </Tag>
+            ) : null}
           </div>
         </div>
         <Space>
           <Button onClick={() => window.open(`/report/${run.id}`, '_blank')}>打印报告</Button>
+          <Button icon={<LinkOutlined />} onClick={async () => {
+            setShareOpen(true)
+            api.shares(id).then(setShares).catch(() => {})
+          }}>分享</Button>
           <Button icon={<DownloadOutlined />} onClick={() => {
             const blob = new Blob([JSON.stringify(run, null, 2)], { type: 'application/json' })
             const a = document.createElement('a')
@@ -346,6 +357,53 @@ export default function RunDetail() {
           ]}
         />
       </Card>
+
+      <Modal
+        title="只读分享链接"
+        open={shareOpen}
+        onCancel={() => setShareOpen(false)}
+        footer={null}
+        width={560}
+      >
+        <div style={{ color: '#7f90b0', fontSize: 12, marginBottom: 12, lineHeight: 1.7 }}>
+          分享出去的是<b>这一次回测的报告页</b>：对方能看到资金曲线、指标、成交，看不到代码、数据、任务列表，也改不了任何东西。
+          默认 7 天过期，可随时撤销。
+        </div>
+        <Space style={{ marginBottom: 12 }}>
+          <Button type="primary" icon={<LinkOutlined />} loading={busy === 'share'} onClick={async () => {
+            setBusy('share')
+            try {
+              const r = await api.createShare(id, 7)
+              const full = `${window.location.origin}${r.url}`
+              try { await navigator.clipboard.writeText(full); message.success('已生成并复制到剪贴板') }
+              catch { message.success('已生成') }
+              setShares(await api.shares(id))
+            } catch (e: any) { message.error(e.message) } finally { setBusy('') }
+          }}>生成新链接</Button>
+        </Space>
+        <Table
+          size="small" rowKey="token" pagination={false} dataSource={shares}
+          locale={{ emptyText: '还没有分享链接' }}
+          columns={[
+            {
+              title: '链接', dataIndex: 'url',
+              render: (v: string) => <Input size="small" readOnly value={`${window.location.origin}${v}`} />,
+            },
+            { title: '访问', dataIndex: 'views', width: 60 },
+            { title: '过期', dataIndex: 'expires_at', width: 110, render: (v: string) => v?.slice(5, 16) },
+            {
+              title: '', width: 60,
+              render: (_: any, r: any) => (
+                <Button size="small" type="text" danger onClick={async () => {
+                  await api.revokeShare(r.token)
+                  setShares(await api.shares(id))
+                  message.success('已撤销')
+                }}>撤销</Button>
+              ),
+            },
+          ]}
+        />
+      </Modal>
     </div>
   )
 }

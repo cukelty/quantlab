@@ -42,6 +42,20 @@ def list_all():
     return service.list_strategies()
 
 
+class ForkRequest(BaseModel):
+    new_id: str = Field(..., min_length=2, max_length=40)
+
+
+@router.post("/{sid}/fork", summary="把策略复制到我的仓库（改内置策略的正确姿势）")
+def fork(sid: str, req: ForkRequest):
+    try:
+        return service.fork_strategy(sid, req.new_id)
+    except FileExistsError:
+        raise HTTPException(400, f"策略已存在：{req.new_id}") from None
+    except FileNotFoundError:
+        raise HTTPException(404, "源策略不存在") from None
+
+
 @router.post("", summary="新建策略")
 def create(req: CreateRequest):
     try:
