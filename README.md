@@ -22,7 +22,9 @@
 - **纸面交易**：每天只走一步，检验信号在真实时间流里能不能落地（不投真钱）
 - **前端控制台**：React + Ant Design + ECharts 深色主题，演示级界面
 
-明确不做：券商交易接口、多用户权限体系、分布式集群。这些是第二阶段的事。
+明确不做：券商交易接口、分布式集群。这两件事在第二阶段。
+
+**从没打开过？先看 [docs/25-user-guide.md](docs/25-user-guide.md)** —— 那是操作手册，本页只是门面。
 
 ---
 
@@ -135,14 +137,19 @@ class Strategy:
 - 信号在 `t` 日产生，引擎在 `t+1` 交易日**开盘**执行，天然无未来函数
 - 参数表单由 `meta.json` 的 JSON Schema 自动渲染，加参数前端零改动
 
-内置 10 个策略：
+内置 12 个策略：
 
 | 方向 | id |
 |---|---|
-| 动量 | `mom_20d`、`mom_60d`、`risk_adj_mom`（动量/波动）、`trend_filter_mom`（净值在 MA60 上方才持仓） |
-| 反转 / 趋势 | `reversal_5d`、`ma_cross`、`breakout_20d` |
-| 低波 / 基本面 | `low_vol`（60 日波动升序）、`value_quality`（PB 升序 + ROE 降序，PIT 财务） |
-| 基线 | `equal_weight` |
+| 动量 | `mom_20d`（20 日动量）、`mom_lowturn`（动量 + 低换手）、`risk_adj_mom`（动量/波动）、`trend_filter_mom`（净值在 MA60 上方才持仓） |
+| 反转 / 趋势 | `rsi_reversal`（RSI 超卖）、`dual_ma`（双均线） |
+| 低波 / 多因子 | `low_vol`（60 日波动升序）、`multi_factor`（三因子打分）、`value_quality`（PB + ROE） |
+| 财务 | `quality_value`（PIT 质量+成长） |
+| 指数择时 | `index_ma_timing`（指数 MA 择时，可跨市场比） |
+| 基线 | `buy_hold`（等权买入持有） |
+
+每个策略的已知结论见 [docs/25-user-guide.md](docs/25-user-guide.md#41-内置策略清单) 4.1 节——
+其中 15 个信号在无条件横截面上没有一个按常规方向有效，这是当前研究最重要的结论。
 
 细节与 ctx 全部接口见 [docs/04-strategy-spec.md](docs/04-strategy-spec.md)。
 
@@ -407,7 +414,7 @@ cd backend && .venv/bin/python -m app.cli fetch --universe demo --size 30
 ```
 
 **Q：回测很慢？**
-单标的日频约 0.1–0.3 秒；30 标的 8 年 ≈ 5–10 秒。分钟级或全市场请等 Phase 3 的向量化引擎。
+单标的日频约 0.1–0.3 秒；30 标的 8 年 ≈ 5–10 秒。全市场用向量化引擎（`backtest/engine_vec.py`，不模拟逐单撮合，可信度会被降级）。
 
 **Q：为什么结果和别处不一样？**
 大概率是这四点之一：复权处理、成交时点（开盘 vs 收盘）、费用/滑点、是否剔除退市股。本平台的每个假设都写在文档里。
@@ -436,11 +443,12 @@ cd backend && .venv/bin/python -m app.cli fetch --universe demo --size 30
 
 - [x] Phase 1 数据层：多源接入、增量落库、质量校验
 - [x] Phase 2 回测：A 股规则、异步任务、报告、实验对比
-- [ ] Phase 3 研究增强：因子库与 IC 分析、向量化全市场引擎、样本内外自动切分
-- [ ] Phase 4 纸面交易：每日信号、模拟持仓、偏离监控
-- [ ] Phase 5 扩展：港股/美股/加密 Provider、实盘接入、多用户
+- [x] Phase 3 研究增强：因子库与 IC 分析、样本内外自动切分（walk-forward）、因子筛查与归因
+- [x] Phase 4 纸面交易：每日信号、模拟持仓、日终定时任务
+- [x] Phase 5 部分：多用户与权限、分享链接、可信度评级
+- [ ] Phase 6 未做：港股/美股全量、实盘接口（须纸面 30–90 天）
 
-详见 [docs/06-roadmap.md](docs/06-roadmap.md)。
+研究结论与待办见 [docs/24-state-split-result.md](docs/24-state-split-result.md)、[docs/06-roadmap.md](docs/06-roadmap.md)。
 
 ---
 
