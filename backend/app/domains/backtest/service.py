@@ -455,6 +455,14 @@ def run_backtest_task(ctx: TaskContext, payload: dict) -> dict:
         "positions": result.positions,
         "stats": result.stats,
     }
+    # 收益归因：把"跑赢多少"拆成市场/规模/价值/动量四个 beta 加残差。
+    # 算不出来（样本不足、指数回测）不影响回测本身，attribution 段里会写明原因。
+    from app.domains.backtest.attribution import attribution_block
+
+    payload_out["attribution"] = attribution_block(
+        result.timeline, universe=universe,
+        excess_vs_ew=result.metrics.get("excess_cagr_vs_ew"), is_index=False,
+    )
     # 评级必须在落盘之前算 —— 否则接口读回来的 result.json 里没有它，
     # 详情页的检查表永远是空的（这个顺序踩过一次坑）。
     from app.domains.backtest.credibility import credibility
@@ -589,6 +597,12 @@ def run_index_task(ctx: TaskContext, payload: dict) -> dict:
     }
     from app.domains.backtest.credibility import credibility
 
+    from app.domains.backtest.attribution import attribution_block as _attr
+
+    payload_out["attribution"] = _attr(
+        result["timeline"], universe=f"idx:{code}",
+        excess_vs_ew=result["metrics"].get("excess_cagr_vs_ew"), is_index=True,
+    )
     payload_out["credibility"] = credibility(result["metrics"], payload_out)
     (out_dir / "result.json").write_text(json.dumps(payload_out, ensure_ascii=False), encoding="utf-8")
     with get_db() as db:
@@ -1093,3 +1107,29 @@ def capacity_analysis(run_id: str, multiples: tuple[float, ...] = (1, 5, 20, 50)
         decay = round(last - first, 4)
     return {"rows": rows, "base_capital": base_cash,
             "return_decay_largest_vs_base": decay}
+
+
+def recompute_attribution(run_id: str) -> dict:
+    """重算某个 run 的归因并写回 result.json。
+
+    历史 run 是在归因模块存在之前跑的，result.json 里没有 attribution 段。
+    不重跑回测（那要几分钟且会改数字），只读 timeline 重算归因，然后原地补写。
+    """
+    from app.domains.backtest.attribution import attribution_block
+
+    path = settings.data_dir / "runs" / run_id / "result.json"
+    if not path.exists():
+        raise RuntimeError(f"run {run_id} 的结果文件不存在")
+    payload = json.loads(path.read_text(encoding="utf-8"))
+    is_index = payload.get("engine") == "index" or str(payload.get("benchmark", "")).startswith("index:") and payload.get("strategy", {}).get("id", "").startswith("index")
+    payload["attribution"] = attribution_block(
+        payload.get("timeline") or [],
+        universe=str(payload.get("universe") or ""),
+        excess_vs_ew=(payload.get("metrics") or {}).get("excess_cagr_vs_ew"),
+        is_index=bool(is_index),
+    )
+    from app.domains.backtest.credibility import credibility as _cred
+
+    payload["credibility"] = _cred(payload.get("metrics") or {}, payload)
+    path.write_text(json.dumps(payload, ensure_ascii=False), encoding="utf-8")
+    return payload["attribution"]

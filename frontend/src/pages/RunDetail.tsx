@@ -334,6 +334,69 @@ export default function RunDetail() {
       </Card>
 
 
+      {/* 收益归因：超额到底是因子 beta 给的，还是真本事 */}
+      {res?.attribution ? (() => {
+        const a: any = res.attribution
+        if (!a.applicable) {
+          return (
+            <Card className="panel" title="收益归因" style={{ marginTop: 16 }}>
+              <div style={{ color: '#93a3c2', fontSize: 13 }}>{a.reason || '未做归因'}</div>
+            </Card>
+          )
+        }
+        const color: Record<string, string> = {
+          '真 alpha': '#22c55e', '真 alpha + size 暴露': '#22c55e',
+          'size beta 复刻': '#f59e0b', '分不清': '#93a3c2', '无超额可归因': '#60a5fa',
+        }
+        const c = color[a.verdict] || '#93a3c2'
+        const b = a.betas || {}, t = a.t_stats || {}, cf = a.contrib_annual || {}
+        const parts: [string, number][] = [
+          ['无风险', cf.rf], ['市场', cf.mkt], ['规模', cf.smb], ['价值', cf.hml], ['动量', cf.mom], ['α', cf.alpha],
+        ]
+        const total = parts.reduce((x, y) => x + (y[1] || 0), 0)
+        return (
+          <Card className="panel" title="收益归因（月度四因子）" style={{ marginTop: 16 }}>
+            <div style={{ display: 'flex', alignItems: 'baseline', gap: 14, flexWrap: 'wrap' }}>
+              <Tag color={c} style={{ fontSize: 13, padding: '2px 10px' }}>{a.verdict}</Tag>
+              <span>α <b className={(a.alpha_annual || 0) >= 0 ? 'pos' : 'neg'}>{fmtPct(a.alpha_annual)}</b>/年</span>
+              <span style={{ color: '#93a3c2' }}>t = {fmtNum(a.alpha_t)}</span>
+              <span style={{ color: '#93a3c2' }}>{a.months} 个月（{a.start} ~ {a.end}）</span>
+              <span style={{ color: '#93a3c2' }}>R² {fmtNum(a.r2, 2)}</span>
+            </div>
+            <div style={{ marginTop: 10, color: '#c8d3e6', fontSize: 13 }}>
+              {Object.entries(b).map(([k, v]: any) => (
+                <span key={k} style={{ marginRight: 16 }}>
+                  β<sub>{k}</sub> {fmtNum(v, 2)}
+                  <span style={{ color: '#64748b' }}> (t {fmtNum(t[k])})</span>
+                </span>
+              ))}
+            </div>
+            <div style={{ marginTop: 10, fontSize: 13, color: '#93a3c2', lineHeight: 1.8 }}>
+              年化拆解：
+              {parts.map(([k, v], i) => (
+                <span key={k}>
+                  {i > 0 ? ' + ' : ''}{k} <span className={(v || 0) >= 0 ? 'pos' : 'neg'}>{fmtPct(v)}</span>
+                </span>
+              ))}
+              {' ≈ '}<b>{fmtPct(total)}</b>
+            </div>
+            {a.alpha_vs_pool !== null && a.alpha_vs_pool !== undefined ? (
+              <div style={{ marginTop: 6, fontSize: 12, color: '#93a3c2' }}>
+                其中“池子效应”占 {fmtPct(a.pool_alpha)}（在这个池子里等权买入本身就能拿到的），
+                扣掉后相对同池的选股 α 是 {fmtPct(a.alpha_vs_pool)}。
+              </div>
+            ) : null}
+            {a.vif && Math.max(...Object.values(a.vif).map(Number)) > 5 ? (
+              <div style={{ marginTop: 6, fontSize: 12, color: '#f59e0b' }}>
+                注意：{Object.entries(a.vif).filter(([, v]) => Number(v) > 5).map(([k]) => k).join('、')}
+                {' '}的 VIF 大于 5，和其它因子高度共线，它的 β/t 要打折看。
+              </div>
+            ) : null}
+            <div style={{ marginTop: 8, fontSize: 12, color: '#64748b' }}>{a.note}</div>
+          </Card>
+        )
+      })() : null}
+
       {metrics.fill_quality && !metrics.fill_quality.note ? (() => {
         const fq = metrics.fill_quality
         const cells: [string, string][] = [

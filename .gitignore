@@ -30,3 +30,6 @@ frontend/dist/
 
 # 临时文件
 /tmp/
+
+# 因子池基线是算出来的，不入库
+data/factors/*.json

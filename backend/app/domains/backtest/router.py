@@ -185,6 +185,16 @@ def runs(limit: int = Query(50, le=500), strategy_id: str | None = None,
     return service.list_runs(limit, strategy_id, include_derived, era, engine, q)
 
 
+@router.post("/runs/{run_id}/attribution", summary="重算收益归因（不重跑回测）")
+def recompute_attribution_endpoint(run_id: str):
+    from app.domains.backtest.service import recompute_attribution
+
+    try:
+        return recompute_attribution(run_id)
+    except RuntimeError as exc:
+        raise HTTPException(status_code=404, detail=str(exc)) from exc
+
+
 @router.get("/runs/{run_id}", summary="回测详情（含完整结果）")
 def detail(run_id: str):
     d = service.get_run(run_id)

@@ -145,6 +145,26 @@ def credibility(metrics: dict | None, result: dict | None = None,
                              f"区间包含留出集（{hold.get('start')} 起 {hold.get('days')} 个交易日），"
                              f"这段之后不再干净"))
 
+    # ---- 收益归因 ----
+    # 这是唯一一条"看穿超额来源"的检查：β 能解释的部分不是本事。
+    # α 的 t 值不到 2 就说明这点超额连方向都说不准，评级必须降下来。
+    attr = result.get("attribution") or {}
+    if attr.get("applicable"):
+        t_alpha = abs(float(attr.get("alpha_t") or 0.0))
+        if attr.get("verdict") == "无超额可归因":
+            checks.append(_check(True, "low",
+                                 "与同池等权基准打平，没有需要解释的超额", info=True))
+        elif t_alpha >= 2.0:
+            checks.append(_check(True, "low",
+                                 f"超额可归因：α {attr.get('alpha_annual', 0) * 100:+.1f}%/年，"
+                                 f"t={t_alpha:.2f}，四因子解释不掉这部分"))
+        else:
+            checks.append(_check(False, "mid",
+                                 f"α 不显著（{attr.get('alpha_annual', 0) * 100:+.1f}%/年，t={t_alpha:.2f}）："
+                                 f"{attr.get('months', 0)} 个月样本分不清这点超额是本事还是运气"))
+    elif attr.get("reason"):
+        checks.append(_check(True, "low", f"未做收益归因：{attr['reason']}", info=True))
+
     # ---- 汇总 ----
     fails = [c for c in checks if not c["ok"] and not c.get("info")]
     hard = [c for c in fails if c["level"] == "high"]
