@@ -111,6 +111,11 @@ def run_backtest_fast(panel: dict[str, pd.DataFrame], symbols: list[str],
     metrics = compute_metrics(equity, bench, turnover_value,
                               int(rebal.sum()), fees, cfg)
     metrics["benchmark_mode"] = benchmark
+    _bench_ew = _benchmark_curve(close_adj, calendar, cfg.initial_cash, "ew_bh")
+    _m_ew = compute_metrics(equity, _bench_ew, turnover_value,
+                            int(rebal.sum()), fees, cfg)
+    metrics["benchmark_ew_cagr"] = _m_ew.get("benchmark_cagr")
+    metrics["excess_cagr_vs_ew"] = _m_ew.get("excess_cagr")
     metrics["fill_quality"] = {"engine": "vector",
                                "note": "向量化引擎按权重直接换仓，不逐单撮合，无成交阻断统计"}
     metrics["engine"] = "vector"

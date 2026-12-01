@@ -12,6 +12,7 @@ const METRICS: [string, string, 'pct' | 'num' | 'int'][] = [
   ['max_drawdown', '最大回撤', 'pct'],
   ['calmar', 'Calmar', 'num'],
   ['excess_cagr', '超额年化', 'pct'],
+  ['excess_cagr_vs_ew', '超额(同池等权)', 'pct'],
   ['information_ratio', '信息比率', 'num'],
   ['annual_turnover', '年换手(倍)', 'num'],
   ['trade_count', '交易笔数', 'int'],
@@ -185,6 +186,19 @@ export default function RunDetail() {
           color: res.data_bias.universe_is_current_snapshot ? '#f59e0b' : '#86efac', fontSize: 12,
         }}>
           成分口径：{res.data_bias.universe_note}
+        </div>
+      ) : null}
+
+      {res?.benchmark && String(res.benchmark).startsWith('index:') && metrics.excess_cagr_vs_ew !== undefined ? (
+        <div style={{
+          margin: '0 0 12px', padding: '10px 12px', borderRadius: 6,
+          background: 'rgba(245,158,11,0.10)', border: '1px solid rgba(245,158,11,0.35)',
+          color: '#fbbf24', fontSize: 12, lineHeight: 1.7,
+        }}>
+          基准是<b>市值加权指数</b>（{res.benchmark}）。等权组合去比它，2019–2026 天然多出约 <b>12 个百分点/年</b>，
+          所以「超额年化 {fmtPct(metrics.excess_cagr)}」里大部分不是策略能力。
+          同口径（对比同池等权买入持有）是 <b>{fmtPct(metrics.excess_cagr_vs_ew)}</b>
+          —— 这个数字才是"有没有跑赢买了不动"。
         </div>
       ) : null}
 

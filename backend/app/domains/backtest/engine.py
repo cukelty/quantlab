@@ -461,6 +461,13 @@ def run_backtest(
     metrics = compute_metrics(eq, bench, turnover_value, len(trades), fees_total, cfg)
     metrics["fill_quality"] = _fill_quality(fills, close_px, mark_close, len(calendar))
     metrics["benchmark_mode"] = benchmark
+    # 同口径基准：不管用户选了哪个基准，都再算一条"同池等权买入持有"。
+    # 等权组合去比市值加权指数，2019–2026 天然多出约 12pp/年，那是口径差不是 alpha
+    # （实测见 docs/12 + scripts/bias_ceiling.py）。所以两个超额都要给。
+    _bench_ew = _benchmark_curve(close_adj, eq.index, cfg.initial_cash, "ew_bh")
+    _m_ew = compute_metrics(eq, _bench_ew, turnover_value, len(trades), fees_total, cfg)
+    metrics["benchmark_ew_cagr"] = _m_ew.get("benchmark_cagr")
+    metrics["excess_cagr_vs_ew"] = _m_ew.get("excess_cagr")
     metrics["rule_notes"] = {"st_price_limit": "主板 ST 按 5% 涨跌停（按名称历史 PIT 判定）",
                              "st_cell_days": st_days}
     metrics.setdefault("engine", "loop")

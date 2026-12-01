@@ -91,3 +91,18 @@ def test_engine_stops_when_cancelled():
     # 不传 should_stop 时行为不变
     res = run_backtest(panel, symbols, _BuyAndHoldOk(), {}, cfg, "2020-01-01", "2021-07-01")
     assert res.metrics["periods"] > 0
+
+
+def test_equal_weight_excess_always_reported():
+    """不管用户选什么基准，都要给出"对同池等权"的超额——这才是 alpha 的判据。
+
+    等权组合比市值加权指数，7 年能白捡 12pp/年，那不是能力（docs/12 实测）。
+    """
+    panel, symbols = _panel()
+    res = run_backtest(panel, symbols, _BuyAndHoldOk(), {}, CostConfig(),
+                       "2020-01-01", "2021-07-01", benchmark="ew_bh")
+    m = res.metrics
+    assert "excess_cagr_vs_ew" in m
+    # 基准本来就是等权时，两个口径必须完全一致
+    assert m["excess_cagr_vs_ew"] == pytest.approx(m["excess_cagr"], abs=1e-6)
+    assert m["benchmark_ew_cagr"] == pytest.approx(m["benchmark_cagr"], abs=1e-6)

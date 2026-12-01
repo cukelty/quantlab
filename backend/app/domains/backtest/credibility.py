@@ -55,6 +55,17 @@ def credibility(metrics: dict | None, result: dict | None = None,
                              "基准是真指数" if str(mode).startswith("index:") else
                              f"基准是自建等权（{mode}），不能说跑赢大盘"))
 
+    # ---- 同口径超额：这才是 alpha 的判据 ----
+    # 等权组合去比市值加权指数，2019–2026 天然多出约 12pp/年（实测 docs/12）。
+    # 那个"超额"跟能力无关，唯一有意义的问题是：跑不跑得赢"同池等权买了不动"。
+    ex_ew = metrics.get("excess_cagr_vs_ew")
+    if ex_ew is not None:
+        v = float(ex_ew)
+        checks.append(_check(v > 0, "high",
+                             f"对同池等权基准超额 {v:+.2%}"
+                             + ("（同口径下的真实 alpha）" if v > 0
+                                else "（跑不赢同池等权买了不动，换手只在付费用）")))
+
     # ---- 撮合口径 ----
     er = result.get("engine_rules") or {}
     if er:

@@ -1,0 +1,62 @@
+[
+  {
+    "group": "A_今日成分随机150",
+    "n_input": 150,
+    "n_used": 150,
+    "run_id": "747f063348c6d5ba",
+    "annual_return": 0.1714,
+    "excess_cagr": 0.1294,
+    "sharpe": 0.936,
+    "max_drawdown": -0.23
+  },
+  {
+    "group": "B_2019成交额前150",
+    "n_input": 150,
+    "n_used": 150,
+    "run_id": "8e2fa8470477f512",
+    "annual_return": 0.1045,
+    "excess_cagr": 0.0625,
+    "sharpe": 0.509,
+    "max_drawdown": -0.3468
+  },
+  {
+    "group": "C_随机150_seed42",
+    "n_input": 150,
+    "n_used": 150,
+    "run_id": "710bebddcd3c1a1f",
+    "annual_return": 0.1498,
+    "excess_cagr": 0.1077,
+    "sharpe": 0.666,
+    "max_drawdown": -0.3768
+  },
+  {
+    "group": "C_随机150_seed7",
+    "n_input": 150,
+    "n_used": 150,
+    "run_id": "3993617effe01c5b",
+    "annual_return": 0.1438,
+    "excess_cagr": 0.1017,
+    "sharpe": 0.668,
+    "max_drawdown": -0.3709
+  },
+  {
+    "group": "C_随机150_seed2024",
+    "n_input": 150,
+    "n_used": 149,
+    "run_id": "c77140b58a339884",
+    "annual_return": 0.152,
+    "excess_cagr": 0.11,
+    "sharpe": 0.685,
+    "max_drawdown": -0.3612
+  },
+  {
+    "group": "D_今日成分随机150_等权基准",
+    "n_input": 150,
+    "n_used": 150,
+    "run_id": "a572e96aefea6083",
+    "annual_return": 0.1714,
+    "excess_cagr": 0.0036,
+    "sharpe": 0.936,
+    "max_drawdown": -0.23
+  }
+]
