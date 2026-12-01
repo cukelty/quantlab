@@ -33,3 +33,6 @@ frontend/dist/
 
 # 因子池基线是算出来的，不入库
 data/factors/*.json
+
+# 参数敏感性报告是脚本生成物，可随时重算
+data/reports/

@@ -241,7 +241,8 @@ def monthly_returns(timeline: list[dict]) -> pd.Series:
 
 def regress(strategy_returns: pd.Series, factors: pd.DataFrame | None = None,
             *, excess_vs_ew: float | None = None,
-            pool_alpha: float | None = None) -> dict:
+            pool_alpha: float | None = None,
+            bench_returns: pd.Series | None = None) -> dict:
     """对因子做时序回归，返回 α、β、t 值、R²、VIF、收益分解和一句话结论。
 
     excess_vs_ew: 这个 run 相对「同池等权」的年化超额（result.json 里的
@@ -250,6 +251,10 @@ def regress(strategy_returns: pd.Series, factors: pd.DataFrame | None = None,
         天然就跑赢全市场等权，这不是选股能力。
       - 相对同池等权的超额：这才是"选股/择时"挣到的钱。
     只有当后者明显偏离 0 时，归因才有意义；否则直接判"无超额可归因"。
+
+    bench_returns: 同池等权的月度收益（ew_monthly 算出来的）。传了它，就额外跑一次
+    "相对超额"的回归：把 r_p − r_ew 直接对四因子回归。这比"用同池 buy_hold 的 α 相减"
+    更直接——相减是两个独立估计的差，方差会放大；直接回归相对序列只用一份噪声。
 
     pool_alpha: 同池 buy_hold 的 α。在沪深300 池里等权买入，α 就有 5.6%/年 ——
     这是"池子效应"，不是选股。减去它才得到相对同池的选股 alpha。
@@ -312,9 +317,30 @@ def regress(strategy_returns: pd.Series, factors: pd.DataFrame | None = None,
     }
     contrib = {k: round((1 + v) ** 12 - 1, 4) for k, v in contrib_m.items()}
 
+    # 相对同池等权的超额：再跑一次回归。这条曲线的噪声比"两个 α 相减"小得多。
+    excess_block = {}
+    if bench_returns is not None and len(bench_returns):
+        try:
+            diff = (strategy_returns - bench_returns).dropna()
+            core2 = _regress_core(diff, f, deduct_rf=False)
+            if core2:
+                a2 = float(core2["beta"][0])
+                t2 = float(core2["beta"][0] / core2["se"][0])
+                excess_block = {
+                    "alpha_excess_annual": round((1 + a2) ** 12 - 1, 4),
+                    "alpha_excess_t": round(t2, 2),
+                    "alpha_excess_months": int(core2["n"]),
+                    "alpha_excess_r2": round(float(core2["r2"]), 3),
+                    "verdict_vs_ew": ("同池超额里仍有 alpha" if abs(t2) >= 2.0
+                                      else "同池超额也分不清"),
+                }
+        except Exception:                      # pragma: no cover - 兜底
+            excess_block = {}
+
     return {
         "applicable": True,
         "frequency": "monthly",
+        **excess_block,
         "months": n,
         "start": str(joined.index.min()),
         "end": str(joined.index.max()),
@@ -390,14 +416,72 @@ def pool_alpha(universe: str) -> float | None:
 
 
 def attribution_block(timeline: list, *, universe: str, excess_vs_ew: float | None,
-                      is_index: bool = False) -> dict:
+                      is_index: bool = False,
+                      symbols: list[str] | None = None,
+                      start: str | None = None, end: str | None = None) -> dict:
     """给一个 run 生成 result.json 里的 attribution 段。任何异常都不该拖垮回测。"""
     try:
         if is_index:
             return {"applicable": False,
                     "reason": "指数回测是择时，不是选股，四因子模型不适用"}
         returns = monthly_returns(timeline)
-        res = regress(returns, excess_vs_ew=excess_vs_ew, pool_alpha=pool_alpha(universe))
+        bench = None
+        if symbols and start and end:
+            # 同池等权的月度序列：直接从行情算，不依赖回测有没有把它存下来
+            bench = ew_monthly(symbols, start, end)
+        res = regress(returns, excess_vs_ew=excess_vs_ew, pool_alpha=pool_alpha(universe),
+                      bench_returns=bench)
         return res
     except Exception as exc:                      # pragma: no cover - 兜底
         return {"applicable": False, "reason": f"归因计算失败：{exc}"}
+
+
+def ew_monthly(symbols: list[str], start: str, end: str) -> pd.Series:
+    """同池等权买入持有的月收益，index 为 Period('M')。
+
+    复刻 engine._benchmark_curve 的 ew_bh 口径：复权价无限前向填充，
+    每只股票归一到自己第一个有效价，横截面取均值。这样算出来的曲线
+    和回测里 metrics.excess_cagr_vs_ew 用的是同一条，不是另造一个基准。
+
+    不重跑回测就能拿到月度序列 —— 历史 run 只存了年化汇总，没有月度值。
+    """
+    from app.domains.market import storage
+
+    if not symbols:
+        return pd.Series(dtype="float64")
+    panel = storage.load_panel(sorted(set(symbols)), start, end,
+                               fields=["close", "adj_factor"])
+    if not panel or "close" not in panel:
+        return pd.Series(dtype="float64")
+    px = (panel["close"] * panel["adj_factor"]).ffill()
+    px = px.loc[:, px.notna().any()]
+    if px.empty:
+        return pd.Series(dtype="float64")
+    first = px.apply(lambda s: s.dropna().iloc[0])
+    curve = px.div(first).mean(axis=1)
+    # 最后一个月没走完就丢掉：拿一天的价格冒充整月，会让月收益序列最后一期失真。
+    # 和 build_factor_returns 用同一个判据（不足上月一半交易日）。
+    per_month = curve.groupby(curve.index.to_period("M")).size()
+    if len(per_month) >= 2 and per_month.iloc[-1] < per_month.iloc[-2] * 0.5:
+        curve = curve[curve.index.to_period("M") < per_month.index[-1]]
+    m = curve.resample("ME").last().dropna()
+    return m.pct_change().dropna().set_axis(m.index[1:].to_period("M"))
+
+
+def _regress_core(y: pd.Series, f: pd.DataFrame, *, deduct_rf: bool = True) -> dict | None:
+    """对一条收益序列跑四因子回归，返回最小结果集；样本不够返回 None。
+
+    deduct_rf=False 用于"相对同池等权的超额"：两边都含无风险利率，相减已经抵消，
+    再减一次会把 α 压低 1.8%。
+    """
+    joined = pd.concat([y.rename("r"), f], axis=1, join="inner").dropna()
+    n = len(joined)
+    if n < MIN_MONTHS:
+        return None
+    rf_m = (1 + RF_ANNUAL) ** (1 / 12) - 1 if deduct_rf else 0.0
+    yy = (joined["r"] - rf_m).to_numpy()
+    X = np.column_stack([np.ones(n), (joined["mkt"] - rf_m).to_numpy(),
+                         joined["smb"].to_numpy(), joined["hml"].to_numpy(),
+                         joined["mom"].to_numpy()])
+    beta, se, _resid, r2 = _ols_nw(yy, X)
+    return {"beta": beta, "se": se, "r2": r2, "n": n, "rf_m": rf_m}

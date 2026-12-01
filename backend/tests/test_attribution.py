@@ -131,3 +131,58 @@ def test_monthly_returns_from_timeline():
     assert len(r) == 2
     assert pytest.approx(float(r.iloc[0]), abs=1e-9) == 0.10
     assert pytest.approx(float(r.iloc[1]), abs=1e-9) == -0.10
+
+
+def test_ew_monthly_is_equal_weight_normalized(monkeypatch):
+    # 同池等权买入持有：每只股票归一到自己第一个有效价，再横截面平均。
+    # 两只都翻倍时，等权曲线也翻倍；一只翻倍一只不动时，只有 +50%。
+    from app.domains.market import storage
+
+    idx = pd.date_range("2024-01-31", periods=3, freq="ME")
+    px = pd.DataFrame({"A": [10.0, 20.0, 40.0], "B": [20.0, 40.0, 80.0]}, index=idx)
+    monkeypatch.setattr(storage, "load_panel",
+                        lambda *a, **k: {"close": px, "adj_factor": px * 0 + 1.0})
+    r = at.ew_monthly(["A", "B"], "2024-01-01", "2024-03-31")
+    assert len(r) == 2
+    assert float(r.iloc[0]) == pytest.approx(1.0)     # 双双翻倍
+    assert float(r.iloc[1]) == pytest.approx(1.0)
+
+
+def test_ew_monthly_handles_single_stock(monkeypatch):
+    from app.domains.market import storage
+
+    idx = pd.date_range("2024-01-31", periods=3, freq="ME")
+    px = pd.DataFrame({"A": [10.0, 20.0, 5.0]}, index=idx)
+    monkeypatch.setattr(storage, "load_panel",
+                        lambda *a, **k: {"close": px, "adj_factor": px * 0 + 1.0})
+    r = at.ew_monthly(["A"], "2024-01-01", "2024-03-31")
+    assert float(r.iloc[1]) == pytest.approx(-0.75)   # 20 -> 5
+
+
+def test_excess_regression_does_not_deduct_rf_twice():
+    # 相对超额 = 策略 - 同池等权，两边都含 rf，相减已抵消。
+    # 如果代码里再减一次 1.8%，α 会系统性偏低。
+    rng = np.random.default_rng(9)
+    n = 60
+    idx = pd.date_range("2020-01-31", periods=n, freq="ME").to_period("M")
+    f = pd.DataFrame({"date": idx.to_timestamp("M"), "mkt": rng.normal(0.01, 0.04, n),
+                      "smb": rng.normal(0, 0.02, n), "hml": rng.normal(0, 0.02, n),
+                      "mom": rng.normal(0, 0.02, n)})
+    bench = pd.Series(rng.normal(0.005, 0.01, n), index=idx)
+    r = pd.Series((bench + 0.004).to_numpy(), index=idx)   # 每月稳定跑赢 0.4%
+    res = at.regress(r, f, bench_returns=bench)
+    # 0.4%/月 ≈ 4.9%/年，不该被 rf 拉低到 3% 以下
+    assert res["alpha_excess_annual"] == pytest.approx(0.049, abs=0.006)
+    assert res["verdict_vs_ew"] in ("同池超额里仍有 alpha", "同池超额也分不清")
+
+
+def test_relative_alpha_absent_without_bench():
+    rng = np.random.default_rng(13)
+    n = 48
+    idx = pd.date_range("2021-01-31", periods=n, freq="ME")
+    f = pd.DataFrame({"date": idx, "mkt": rng.normal(0.01, 0.04, n),
+                      "smb": rng.normal(0, 0.02, n), "hml": rng.normal(0, 0.02, n),
+                      "mom": rng.normal(0, 0.02, n)})
+    r = pd.Series(rng.normal(0.01, 0.04, n), index=idx.to_period("M"))
+    res = at.regress(r, f)
+    assert "alpha_excess_annual" not in res

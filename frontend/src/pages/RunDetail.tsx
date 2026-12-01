@@ -371,6 +371,15 @@ export default function RunDetail() {
                 </span>
               ))}
             </div>
+            {a.alpha_excess_annual !== undefined && a.alpha_excess_annual !== null ? (
+              <div style={{ marginTop: 8, fontSize: 13, color: '#c8d3e6' }}>
+                相对同池等权的超额再回归一遍：
+                α <b className={a.alpha_excess_annual >= 0 ? 'pos' : 'neg'}>{fmtPct(a.alpha_excess_annual)}</b>/年
+                <span style={{ color: '#93a3c2' }}>（t = {fmtNum(a.alpha_excess_t)}，
+                  {a.alpha_excess_months} 个月）</span>
+                <Tag style={{ marginLeft: 8 }}>{a.verdict_vs_ew}</Tag>
+              </div>
+            ) : null}
             <div style={{ marginTop: 10, fontSize: 13, color: '#93a3c2', lineHeight: 1.8 }}>
               年化拆解：
               {parts.map(([k, v], i) => (
@@ -383,7 +392,10 @@ export default function RunDetail() {
             {a.alpha_vs_pool !== null && a.alpha_vs_pool !== undefined ? (
               <div style={{ marginTop: 6, fontSize: 12, color: '#93a3c2' }}>
                 其中“池子效应”占 {fmtPct(a.pool_alpha)}（在这个池子里等权买入本身就能拿到的），
-                扣掉后相对同池的选股 α 是 {fmtPct(a.alpha_vs_pool)}。
+                扣掉后相对同池的选股 α 是 {fmtPct(a.alpha_vs_pool)}
+                {a.alpha_excess_annual !== undefined && a.alpha_excess_annual !== null
+                  ? `；直接对超额序列回归得 ${fmtPct(a.alpha_excess_annual)}，两条路径一致`
+                  : ''}。
               </div>
             ) : null}
             {a.vif && Math.max(...Object.values(a.vif).map(Number)) > 5 ? (

@@ -462,6 +462,7 @@ def run_backtest_task(ctx: TaskContext, payload: dict) -> dict:
     payload_out["attribution"] = attribution_block(
         result.timeline, universe=universe,
         excess_vs_ew=result.metrics.get("excess_cagr_vs_ew"), is_index=False,
+        symbols=symbols, start=start, end=end,
     )
     # 评级必须在落盘之前算 —— 否则接口读回来的 result.json 里没有它，
     # 详情页的检查表永远是空的（这个顺序踩过一次坑）。
@@ -1127,6 +1128,8 @@ def recompute_attribution(run_id: str) -> dict:
         universe=str(payload.get("universe") or ""),
         excess_vs_ew=(payload.get("metrics") or {}).get("excess_cagr_vs_ew"),
         is_index=bool(is_index),
+        symbols=[x["symbol"] for x in (payload.get("symbols") or [])],
+        start=payload.get("start"), end=payload.get("end"),
     )
     from app.domains.backtest.credibility import credibility as _cred
 

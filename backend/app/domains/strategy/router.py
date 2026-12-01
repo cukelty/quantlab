@@ -72,6 +72,9 @@ def detail(sid: str):
         return service.get_strategy(sid)
     except FileNotFoundError:
         raise HTTPException(404, "策略不存在")
+    except ValueError as exc:
+        # 非法 ID 是客户端问题，不该冒成 500（冒烟测试就是这么发现的）
+        raise HTTPException(400, str(exc)) from exc
 
 
 @router.put("/{sid}/code", summary="保存代码（自动 git commit）")
@@ -96,12 +99,18 @@ def save_info(sid: str, req: InfoRequest):
 
 @router.get("/{sid}/versions", summary="版本历史")
 def versions(sid: str):
-    return service.versions(sid)
+    try:
+        return service.versions(sid)
+    except ValueError as exc:
+        raise HTTPException(400, str(exc)) from exc
 
 
 @router.get("/{sid}/diff", summary="与上一版本的差异")
 def diff(sid: str):
-    return {"diff": service.diff(sid)}
+    try:
+        return {"diff": service.diff(sid)}
+    except ValueError as exc:
+        raise HTTPException(400, str(exc)) from exc
 
 
 @router.get("/{sid}/file", summary="读取某个版本的代码")
