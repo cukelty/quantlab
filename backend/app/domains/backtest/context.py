@@ -18,6 +18,10 @@ class Context:
     start: str = ""
     end: str = ""
     meta: dict = field(default_factory=dict)
+    # 指数日线（含预热期），只有 meta.json 声明了 "index" 的策略才拿得到。
+    # 为什么必须显式注入而不是让策略自己读文件：策略进程是隔离的、没有文件系统权限，
+    # 而且"预热"必须在引擎层做——回测窗口内只有 N 天，算不出 200 日均线。
+    index_data: pd.Series | None = None
 
     @property
     def symbols(self) -> list[str]:
@@ -30,6 +34,10 @@ class Context:
 
     def history(self, symbol: str, field_name: str = "close_adj") -> pd.Series:
         return self.data[field_name][symbol]
+
+    def index_close(self) -> pd.Series | None:
+        """指数收盘价，覆盖回测起点之前若干天（预热）。未声明 index 时为 None。"""
+        return self.index_data
 
     def rebalance_dates(self, freq: str = "weekly") -> pd.DatetimeIndex:
         """调仓日：日频=全部交易日；周频=每周最后一个交易日；月频=每月最后一个交易日。"""

@@ -33,11 +33,15 @@ def generate_weights(
     sid: str,
     params: dict,
     timeout: int | None = None,
+    index_series: pd.Series | None = None,
 ) -> Any:
     """在独立子进程里跑策略，返回权重矩阵。超时即强杀。
 
     传输走临时文件（panel 进、weights 出），不走管道：300 只 × 8 年的 panel
     序列化后远超管道缓冲，之前的 mp.Queue 版本在真实数据量下会双方互等卡死。
+
+    `index_series` 单独一个文件：指数只有几千行，和 panel 混在一起反而要求
+    调用方在每个 DataFrame 上分清"哪些键是行情"，容易出错。
     """
     timeout = int(timeout or settings.task_timeout_seconds)
     with tempfile.TemporaryDirectory(prefix="ql_sbx_") as tmp:
@@ -46,8 +50,15 @@ def generate_weights(
         with open(panel_path, "wb") as f:
             pickle.dump(panel, f, protocol=pickle.HIGHEST_PROTOCOL)
 
+        idx_path = Path(tmp) / "index.pkl"
+        if index_series is not None and len(index_series):
+            with open(idx_path, "wb") as f:
+                pickle.dump(index_series, f, protocol=pickle.HIGHEST_PROTOCOL)
+
         cmd = [sys.executable, "-m", "app.domains.backtest.worker",
                str(panel_path), sid, str(out_path), json.dumps(params, ensure_ascii=False)]
+        if idx_path.exists():
+            cmd.append(str(idx_path))
         try:
             proc = subprocess.run(
                 cmd, cwd=str(BACKEND_DIR), capture_output=True, text=True, timeout=timeout,

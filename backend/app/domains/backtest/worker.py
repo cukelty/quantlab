@@ -18,6 +18,7 @@ import traceback
 def main(argv: list[str]) -> int:
     panel_path, sid, out_path = argv[1], argv[2], argv[3]
     params = json.loads(argv[4]) if len(argv) > 4 else {}
+    idx_path = argv[5] if len(argv) > 5 else None
 
     try:
         import resource
@@ -33,6 +34,11 @@ def main(argv: list[str]) -> int:
         with open(panel_path, "rb") as f:
             panel = pickle.load(f)
 
+        index_series = None
+        if idx_path:
+            with open(idx_path, "rb") as f:
+                index_series = pickle.load(f)
+
         from app.domains.backtest.context import Context
         from app.domains.strategy import loader
         from app.domains.strategy.repository import resolve_path
@@ -40,7 +46,7 @@ def main(argv: list[str]) -> int:
         module = loader.load_module(resolve_path(sid) / "strategy.py", sid)
         strat = loader.instantiate(module, params)
         ctx = Context(params=params, data=panel, calendar=panel["open"].index,
-                      meta={"isolated": True})
+                      meta={"isolated": True}, index_data=index_series)
         result = strat.generate(ctx)
 
         with open(out_path, "wb") as f:

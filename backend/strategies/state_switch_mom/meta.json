@@ -1,0 +1,68 @@
+{
+  "id": "state_switch_mom",
+  "name": "状态切换动量（均线择时）",
+  "description": "沪深300 高于 MA200 的 103% 时持有动量前 N；低于 97% 时空仓；中间缓冲带保持原状态。只在状态翻转日调仓。",
+  "market": "cn",
+  "freq": "1d",
+  "tags": [
+    "momentum",
+    "timing",
+    "regime"
+  ],
+  "index": "000300",
+  "params_schema": {
+    "type": "object",
+    "properties": {
+      "lookback": {
+        "type": "integer",
+        "title": "动量回看天数",
+        "default": 20,
+        "minimum": 5,
+        "maximum": 120
+      },
+      "top_n": {
+        "type": "integer",
+        "title": "上行期持仓只数",
+        "default": 10,
+        "minimum": 1,
+        "maximum": 50
+      },
+      "ma_window": {
+        "type": "integer",
+        "title": "状态均线窗口",
+        "default": 200,
+        "minimum": 20,
+        "maximum": 250
+      },
+      "buffer": {
+        "type": "number",
+        "title": "切换缓冲（如 0.03 = ±3%）",
+        "default": 0.03,
+        "minimum": 0,
+        "maximum": 0.2
+      },
+      "pick": {
+        "type": "string",
+        "title": "选股方式",
+        "default": "momentum",
+        "enum": [
+          "momentum",
+          "all"
+        ],
+        "description": "momentum=动量前 N；all=全池等权（用于分离择时贡献）"
+      },
+      "always_on": {
+        "type": "boolean",
+        "title": "强制常开（对照用）",
+        "default": false,
+        "description": "true 时忽略状态判断，按月度滚动持有，等于纯选股"
+      }
+    },
+    "required": [
+      "lookback",
+      "top_n",
+      "ma_window",
+      "buffer"
+    ]
+  }
+}

@@ -187,6 +187,9 @@ def _load_data(symbols: list[str], start: str, end: str,
     missing = [s for s in symbols if s not in with_bars]
     keep = [s for s in symbols if s in with_bars]
     bias = _universe_bias(missing, start, end)
+    # 池子原始规模：walk-forward / 扫描的 summary 结果里没有 symbols 列表，
+    # 可信度检查要拿它当分母，否则"排除 1 只"会被算成 100%。
+    bias["universe_n"] = total
     # 成分口径必须声明：指数成分存的是"拍快照那一天"的名单，却要回溯到 start。
     # 期间新纳入的票在它们进池之前也被当成候选，这是幸存者偏差里最难量化的一块，
     # 只能显式标记（docs/09 已列为"已声明的已知限制"，不做伪成分重建）。
@@ -312,20 +315,49 @@ def _attach_fundamentals(panel: dict, meta: dict, symbols: list[str]) -> dict:
     return fund.attach(panel, ctx_items, symbols)
 
 
+def _load_index_series(sid: str, panel) -> "pd.Series | None":
+    """给声明了 `index` 的策略加载指数日线，并往前带预热。
+
+    为什么必须预热：回测窗口只有 N 天，策略在第一天就要算 200 日均线。
+    只在窗口内加载，前 200 天全是 NaN，策略会假装"没有状态"——
+    这不是数据缺失，是我自己把数据切掉了。往前多取 500 个自然日（约 340 个交易日）。
+    """
+    meta = strategy_service.get_strategy(sid)
+    code = (meta or {}).get("index")
+    if not code:
+        return None
+    cal = panel["open"].index
+    if not len(cal):
+        return None
+    from app.domains.market import index_sync
+
+    start = (cal[0] - pd.Timedelta(days=500)).date().isoformat()
+    end = cal[-1].date().isoformat()
+    series = index_sync.index_close(str(code), start, end)
+    if series is None or not len(series):
+        raise ValueError(
+            f"策略声明了基准指数 {code}，但本地没有它的日线。"
+            f"先到【数据中心 → 指数日线】同步，或 `python -m app.cli index {code}`"
+        )
+    return series.astype(float)
+
+
 def _generate(panel, symbols, sid, params, ctx: TaskContext):
     """在子进程里算信号（带超时与内存上限）。"""
+    index_series = _load_index_series(sid, panel)
     if settings.strategy_isolation:
         from app.domains.backtest.sandbox import generate_weights
 
         ctx.report(38, "策略在隔离子进程中计算信号 ...")
-        return generate_weights(panel, sid, params)
+        return generate_weights(panel, sid, params, index_series=index_series)
 
     ctx.report(38, "策略计算信号（未隔离模式）...")
     from app.domains.backtest.context import Context
 
     module = loader.load_module(strategy_service.repo_path(sid), sid)
     strat = loader.instantiate(module, params)
-    return strat.generate(Context(params=params, data=panel, calendar=panel["open"].index))
+    return strat.generate(Context(params=params, data=panel, calendar=panel["open"].index,
+                                  index_data=index_series))
 
 
 def _abort_run(run_id: str) -> None:

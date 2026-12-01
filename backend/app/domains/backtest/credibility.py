@@ -41,7 +41,9 @@ def credibility(metrics: dict | None, result: dict | None = None,
         missing = int(bias.get("missing") or 0)
         blocked = int((bias.get("quality") or {}).get("blocked_n") or 0)
         delisted_gap = int(bias.get("delisted_after_start") or 0)
-        n_syms = len(result.get("symbols") or []) or int(metrics.get("trade_count") or 0) or 1
+        n_syms = (len(result.get("symbols") or [])
+                  or int(bias.get("universe_n") or 0)
+                  or int(metrics.get("trade_count") or 0) or 1)
         gap = missing + blocked
         # 排除几只不算硬伤，排除一大片才是：比例超过 5% 才降级为硬伤
         checks.append(_check(gap == 0, "high" if gap / max(n_syms, 1) > 0.05 else "mid",
