@@ -18,7 +18,7 @@ from datetime import datetime
 from pathlib import Path
 from typing import Any
 
-from app.core.config import settings
+from app.core.config import PROJECT_DIR, settings
 
 _LOCK = threading.Lock()
 VERDICTS = ("yes", "no", "open")
@@ -236,3 +236,45 @@ def delete_finding(finding_id: str) -> None:
         data["items"] = [x for x in data["items"] if x["id"] != finding_id]
         data["updated_at"] = datetime.now().isoformat(timespec="seconds")
         _write(data)
+
+
+VERDICT_ORDER = ("no", "yes", "open")
+VERDICT_TITLE = {"no": "证伪", "yes": "成立", "open": "待定"}
+VERDICT_SIGN = {"no": "✕", "yes": "✓", "open": "?"}
+
+
+def export_markdown() -> dict:
+    """把结论墙渲染成 docs/findings.md。
+
+    为什么要有这个：findings.json 在 data/ 下、被 gitignore 忽略，改过的结论
+    进不了版本历史。导出成 Markdown 后再 commit，结论就有了留痕。
+    """
+    data = _read()
+    items = data["items"]
+    lines = [
+        "# 研究结论墙",
+        "",
+        "> 本文件由 `/findings` 页面导出，**不要手改**——改结论去页面，页面写 `data/meta/findings.json`。",
+        f"> 最后导出：{datetime.now().isoformat(timespec='seconds')} ｜ 共 {len(items)} 条",
+        "",
+    ]
+    for v in VERDICT_ORDER:
+        rows = [x for x in items if x["verdict"] == v]
+        if not rows:
+            continue
+        lines.append(f"## {VERDICT_SIGN[v]} {VERDICT_TITLE[v]}（{len(rows)}）")
+        lines.append("")
+        for f in rows:
+            lines.append(f"### {VERDICT_SIGN[v]} {f['claim']}")
+            lines.append("")
+            lines.append(f["evidence"])
+            lines.append("")
+            tail = f"出处：`{f['doc']}`"
+            if f.get("repro"):
+                tail += f" ｜ 重跑：`{f['repro']}`"
+            lines.append(tail)
+            lines.append("")
+
+    out = PROJECT_DIR / "docs" / "findings.md"
+    out.write_text("\n".join(lines), encoding="utf-8")
+    return {"path": "docs/findings.md", "count": len(items)}

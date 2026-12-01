@@ -149,6 +149,14 @@ def put_finding(finding_id: str, req: FindingRequest):
         raise HTTPException(400, str(exc)) from exc
 
 
+@router.post("/findings/export", summary="导出到 docs/findings.md（让结论进 git）")
+def export_findings_md():
+    try:
+        return findings_store.export_markdown()
+    except ValueError as exc:
+        raise HTTPException(500, str(exc)) from exc
+
+
 @router.delete("/findings/{finding_id}", summary="删一条结论")
 def remove_finding(finding_id: str):
     try:

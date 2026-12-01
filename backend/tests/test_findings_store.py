@@ -75,3 +75,15 @@ def test_delete_archives_before_removing(store):
     row = json.loads(log.read_text(encoding="utf-8").strip())
     assert row["item"]["id"] == "s01"
     assert row["deleted_at"]
+
+
+def test_export_renders_markdown(store, tmp_path, monkeypatch):
+    monkeypatch.setattr(fs, "PROJECT_DIR", tmp_path)
+    (tmp_path / "docs").mkdir()
+    out = fs.export_markdown()
+    assert out["count"] == 18
+    text = (tmp_path / "docs" / "findings.md").read_text(encoding="utf-8")
+    # 顺序必须是 证伪 → 成立 → 待定
+    assert text.index("## ✕ 证伪") < text.index("## ✓ 成立") < text.index("## ? 待定")
+    assert "docs/26" in text
+    assert "scripts/state_split.py --ma 200" in text

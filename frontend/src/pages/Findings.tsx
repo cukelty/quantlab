@@ -1,4 +1,4 @@
-import { DeleteOutlined, EditOutlined, PlusOutlined } from '@ant-design/icons'
+import { DeleteOutlined, DownloadOutlined, EditOutlined, PlusOutlined } from '@ant-design/icons'
 import {
   Button, Card, Col, Empty, Form, Input, Modal, Popconfirm, Row, Select, Spin, Tag, Tooltip, message,
 } from 'antd'
@@ -60,6 +60,15 @@ export default function Findings() {
     }
   }
 
+  const exportMd = async () => {
+    try {
+      const r = await api.exportFindings()
+      message.success(`已写入 ${r.path}（${r.count} 条），记得 commit`)
+    } catch {
+      message.error('导出失败')
+    }
+  }
+
   const remove = async (id: string) => {
     try {
       await api.deleteFinding(id)
@@ -82,7 +91,12 @@ export default function Findings() {
               规则：一条结论必须有 t 值 / ρ / 年化，以及能追到的文档出处（后端会拦空 evidence）。
             </div>
           </div>
-          <Button icon={<PlusOutlined />} onClick={openNew}>新增结论</Button>
+          <div style={{ display: 'flex', gap: 8 }}>
+            <Tooltip title="渲染成 docs/findings.md，commit 后结论就有版本历史">
+              <Button icon={<DownloadOutlined />} onClick={exportMd}>导出</Button>
+            </Tooltip>
+            <Button icon={<PlusOutlined />} onClick={openNew}>新增结论</Button>
+          </div>
         </div>
       </div>
 
