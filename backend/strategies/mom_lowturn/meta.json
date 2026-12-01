@@ -1,0 +1,56 @@
+{
+  "id": "mom_lowturn",
+  "name": "动量轮动 · 低换手",
+  "description": "截面动量选股，加持仓缓冲带：排名跌出 top_n×(1+buffer) 才卖出，只补空缺位。目的是把动量策略的换手压下来、用省下的费用换一点同口径超额。研究结论见 docs/13：缓冲带在样本内能小幅改善、在 2026 样本外能少亏一半，但动量因子在 2026 整体失效，本策略不构成可下单依据。",
+  "market": "cn",
+  "freq": "1d",
+  "author": "system",
+  "tags": [
+    "template",
+    "research"
+  ],
+  "params_schema": {
+    "type": "object",
+    "properties": {
+      "lookback": {
+        "type": "integer",
+        "title": "动量回看天数",
+        "default": 20,
+        "minimum": 5,
+        "maximum": 250
+      },
+      "top_n": {
+        "type": "integer",
+        "title": "持仓只数",
+        "default": 10,
+        "minimum": 1,
+        "maximum": 50
+      },
+      "buffer": {
+        "type": "number",
+        "title": "缓冲带（0=不缓冲）",
+        "default": 1.0,
+        "minimum": 0,
+        "maximum": 2
+      },
+      "rebalance": {
+        "type": "string",
+        "title": "调仓频率",
+        "default": "weekly",
+        "enum": [
+          "daily",
+          "weekly",
+          "monthly"
+        ]
+      }
+    },
+    "required": [
+      "lookback",
+      "top_n",
+      "buffer",
+      "rebalance"
+    ]
+  },
+  "created_at": "2026-12-01T00:00:00",
+  "updated_at": "2026-12-01T00:00:00"
+}

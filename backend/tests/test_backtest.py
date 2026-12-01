@@ -78,6 +78,27 @@ def test_metrics_basic_shape():
     assert m["sharpe"] > 0
 
 
+def test_turnover_uses_average_nav_not_initial_cash():
+    """换手率不能被"净值涨得多"放大。
+
+    分母用初始本金时，净值从 100 万涨到 2777 万的策略换手会被算成 128 倍，
+    而实际交易强度只有十几倍 —— 换手变成收益的副产品，没法跨策略比较。
+    """
+    idx = pd.bdate_range("2020-01-01", periods=730)
+    flat = pd.Series(1_000_000.0, index=idx)
+    grown = flat * np.linspace(1.0, 10.0, len(idx))
+    bench = pd.Series(1_000_000.0, index=idx)
+    cfg = CostConfig(initial_cash=1_000_000)
+
+    m_flat = compute_metrics(flat, bench, 5_000_000, 10, 0, cfg)
+    m_grown = compute_metrics(grown, bench, 5_000_000, 10, 0, cfg)
+
+    years = (idx[-1] - idx[0]).days / 365.0
+    assert m_flat["annual_turnover"] == pytest.approx(5_000_000 / 1_000_000 / years, abs=0.01)
+    assert m_grown["annual_turnover"] == pytest.approx(5_000_000 / float(grown.mean()) / years, abs=0.01)
+    assert m_grown["annual_turnover"] < m_flat["annual_turnover"]
+
+
 def test_engine_stops_when_cancelled():
     """取消必须真的停下来：点了取消却把整段历史跑完，用户只能干等。"""
     from app.domains.backtest.engine import Cancelled

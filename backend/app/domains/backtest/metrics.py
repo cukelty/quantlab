@@ -46,7 +46,12 @@ def compute_metrics(eq: pd.Series, bench: pd.Series, turnover_value: float,
     calmar = ann_ret / abs(mdd) if mdd < 0 else 0.0
     total_ret = float(eq.iloc[-1] / eq.iloc[0] - 1)
     years = max((eq.index[-1] - eq.index[0]).days / 365.0, 1e-9)
-    ann_turnover = turnover_value / cfg.initial_cash / years
+    # 换手率的分母必须是"实际在用多少净值在转"，不能是初始本金。
+    # 原来除以 initial_cash，净值涨 10 倍的策略换手就被放大 10 倍：
+    # 同一套月频调仓，年化 23% 的组显示 59 倍换手，年化 60% 的组显示 128 倍，
+    # 而这两者的真实交易强度差不多 —— 换手变成了"涨得多所以显得换得多"。
+    avg_nav = float(eq.mean())
+    ann_turnover = turnover_value / avg_nav / years if avg_nav > 0 else 0.0
 
     bench_ret = bench.pct_change().dropna()
     bench_total = float(bench.iloc[-1] / bench.iloc[0] - 1)

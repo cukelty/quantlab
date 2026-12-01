@@ -82,6 +82,7 @@ ctx.rebalance_dates("daily"|"weekly"|"monthly")  # 调仓日索引
 |---|---|---|
 | `buy_hold` | 全池等权买入持有 | 基准，任何策略都要先打败它 |
 | `mom_20d` | 20 日动量 + 周度调仓 | 截面选股的标准写法 |
+| `mom_lowturn` | 同上 + 持仓缓冲带（跌出前 N×(1+buffer) 才卖） | 用缓冲带压换手；默认 top10/buffer1.0，见 docs/13 |
 | `dual_ma` | 双均线趋势过滤 | 时序择时 + 选股混合 |
 | `multi_factor` | 动量 + 反转 + 低波 zscore 打分 | 多因子的入门版本 |
 | `rsi_reversal` | RSI 超卖反转 | 均值回归类 |

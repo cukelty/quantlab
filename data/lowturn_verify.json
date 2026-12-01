@@ -1,0 +1,50 @@
+[
+  {
+    "params": {
+      "lookback": 20,
+      "top_n": 5,
+      "rebalance": "monthly",
+      "buffer": 1.0
+    },
+    "run_id": "23a144714ca9d9fb",
+    "annual_return": 0.4649,
+    "excess_vs_index": 0.4228,
+    "excess_vs_ew": 0.2931,
+    "turnover": 20.44,
+    "fees": 1402555.81,
+    "sharpe": 0.998,
+    "mdd": -0.5874
+  },
+  {
+    "params": {
+      "lookback": 20,
+      "top_n": 5,
+      "rebalance": "monthly",
+      "buffer": 0.5
+    },
+    "run_id": "12b93ab13d627d6c",
+    "annual_return": 0.4415,
+    "excess_vs_index": 0.3995,
+    "excess_vs_ew": 0.2698,
+    "turnover": 21.31,
+    "fees": 1278008.91,
+    "sharpe": 0.947,
+    "mdd": -0.587
+  },
+  {
+    "params": {
+      "lookback": 20,
+      "top_n": 5,
+      "rebalance": "monthly",
+      "buffer": 0.0
+    },
+    "run_id": "efd7087e1b9b548f",
+    "annual_return": 0.4318,
+    "excess_vs_index": 0.3897,
+    "excess_vs_ew": 0.2601,
+    "turnover": 22.32,
+    "fees": 1311300.59,
+    "sharpe": 0.938,
+    "mdd": -0.5892
+  }
+]
