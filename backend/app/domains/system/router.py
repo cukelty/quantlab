@@ -4,12 +4,14 @@ from __future__ import annotations
 import threading
 
 from fastapi import APIRouter, HTTPException
+from pydantic import BaseModel, Field
 
 from app.core.config import settings
 from app.domains.backtest import service as bt
 from app.domains.backtest.rules import CostConfig
 from app.domains.market.storage import coverage
 from app.domains.strategy import service as strategy
+from app.domains.system import findings_store
 from app.infra.db import get_db
 from app.infra.tasks import runner
 
@@ -108,3 +110,49 @@ def purge_tasks(status: str = "failed,cancelled"):
     wanted = tuple(x.strip() for x in status.split(",") if x.strip())
     removed = runner.purge(wanted)
     return {"removed": removed, "statuses": [x for x in wanted if x in ("success", "failed", "cancelled")]}
+
+
+# ---------------- 结论墙 ----------------
+# 数据从 data/meta/findings.json 来，页面可直接改：结论是会变的，写死在前端就得重新构建。
+
+class FindingRequest(BaseModel):
+    verdict: str = Field(..., description="yes(成立) / no(证伪) / open(待定)")
+    claim: str
+    evidence: str = Field(..., description="必须有可复核的数字")
+    doc: str = Field(..., description="文档出处，如 docs/26")
+    repro: str | None = Field(None, description="重跑命令，可选")
+
+
+@router.get("/findings", summary="结论墙")
+def get_findings():
+    try:
+        return findings_store.list_findings()
+    except ValueError as exc:
+        raise HTTPException(500, str(exc)) from exc
+
+
+@router.post("/findings", summary="新增一条结论")
+def post_finding(req: FindingRequest):
+    try:
+        return findings_store.create_finding(req.model_dump())
+    except ValueError as exc:
+        raise HTTPException(400, str(exc)) from exc
+
+
+@router.put("/findings/{finding_id}", summary="改一条结论")
+def put_finding(finding_id: str, req: FindingRequest):
+    try:
+        return findings_store.update_finding(finding_id, req.model_dump())
+    except KeyError as exc:
+        raise HTTPException(404, str(exc)) from exc
+    except ValueError as exc:
+        raise HTTPException(400, str(exc)) from exc
+
+
+@router.delete("/findings/{finding_id}", summary="删一条结论")
+def remove_finding(finding_id: str):
+    try:
+        findings_store.delete_finding(finding_id)
+    except KeyError as exc:
+        raise HTTPException(404, str(exc)) from exc
+    return {"ok": True}

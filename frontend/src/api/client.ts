@@ -108,6 +108,10 @@ export const api = {
   },
   runMeta: (id: string, body: { favorite?: boolean; tags?: string[] }) =>
     patch(`/api/backtest/runs/${id}/meta`, body),
+  findings: () => get('/api/system/findings'),
+  createFinding: (body: any) => post('/api/system/findings', body),
+  updateFinding: (id: string, body: any) => put(`/api/system/findings/${id}`, body),
+  deleteFinding: (id: string) => del(`/api/system/findings/${id}`),
   run: (id: string) => get(`/api/backtest/runs/${id}`),
   forkStrategy: (sid: string, newId: string) => post(`/api/strategy/${sid}/fork`, { new_id: newId }),
   deleteRun: (id: string) => del(`/api/backtest/runs/${id}`),
