@@ -178,7 +178,9 @@ CREATE TABLE IF NOT EXISTS runs (
     status          TEXT,        -- running | success | failed
     result_path     TEXT,
     created_at      TEXT,
-    finished_at     TEXT
+    finished_at     TEXT,
+    favorite        INTEGER DEFAULT 0,
+    tags            TEXT         -- 逗号分隔；一个 run 平均 2-3 个主题标签
 );
 
 CREATE TABLE IF NOT EXISTS experiments (
@@ -231,6 +233,12 @@ def _migrate(conn: sqlite3.Connection) -> None:
     ds_cols = {r["name"] for r in conn.execute("PRAGMA table_info(datasets)").fetchall()}
     if "issues" not in ds_cols:
         conn.execute("ALTER TABLE datasets ADD COLUMN issues TEXT")
+
+    # 收藏与研究主题标签：155 条记录靠翻页找太慢，需要"这条属于哪个研究"的抓手。
+    if "favorite" not in cols:
+        conn.execute("ALTER TABLE runs ADD COLUMN favorite INTEGER DEFAULT 0")
+    if "tags" not in cols:
+        conn.execute("ALTER TABLE runs ADD COLUMN tags TEXT")
 
     paper_cols = {r["name"] for r in conn.execute("PRAGMA table_info(paper_accounts)").fetchall()}
     if "owner_id" not in paper_cols:

@@ -778,7 +778,8 @@ def _visible_owner() -> str | None:
 
 def list_runs(limit: int = 50, strategy_id: str | None = None,
               include_derived: bool = False, era: str | None = None,
-              engine: str | None = None, q: str | None = None) -> list[dict]:
+              engine: str | None = None, q: str | None = None,
+              tag: str | None = None, favorite_only: bool = False) -> list[dict]:
     """era/engine/q 是"把不可比的记录分开"用的，不是搜索便利。
 
     141 个 run 横跨 engine 1.0→1.5.0、参数表单 bug 前后、基准口径改过两次。
@@ -801,6 +802,12 @@ def list_runs(limit: int = 50, strategy_id: str | None = None,
     if engine:
         where.append("engine_version=?")
         args.append(engine)
+    if favorite_only:
+        where.append("COALESCE(favorite,0)=1")
+    if tag:
+        # 前后补逗号再匹配，避免 mom 命中 momentum 这类前缀误伤。
+        where.append("(','||COALESCE(tags,'')||',') LIKE ?")
+        args.append(f"%,{tag},%")
     if q:
         # 用户搜的通常是策略名/参数/区间，不是 run_id。都覆盖。
         like = f"%{q.strip()}%"
@@ -831,6 +838,28 @@ def list_runs(limit: int = 50, strategy_id: str | None = None,
         if isinstance(meta, dict) and meta:
             d["credibility"] = credibility(meta, {"holdout": holdout_info(d.get("start_date") or "", d.get("end_date") or "")})
     return out
+
+
+def set_run_meta(run_id: str, favorite: bool | None = None,
+                 tags: list[str] | None = None) -> dict:
+    """只改收藏与标签，不碰任何回测结果。"""
+    with get_db() as db:
+        if not db.execute("SELECT 1 FROM runs WHERE id=?", (run_id,)).fetchone():
+            raise ValueError("回测不存在")
+        sets, args = [], []
+        if favorite is not None:
+            sets.append("favorite=?")
+            args.append(1 if favorite else 0)
+        if tags is not None:
+            clean = sorted({t.strip() for t in tags if t and t.strip()})
+            sets.append("tags=?")
+            args.append(",".join(clean))
+        if sets:
+            db.execute(f"UPDATE runs SET {', '.join(sets)} WHERE id=?", (*args, run_id))
+            row = db.execute("SELECT favorite, tags FROM runs WHERE id=?", (run_id,)).fetchone()
+        else:
+            row = db.execute("SELECT favorite, tags FROM runs WHERE id=?", (run_id,)).fetchone()
+    return {"favorite": bool(row["favorite"]), "tags": [t for t in (row["tags"] or "").split(",") if t]}
 
 
 def get_run(run_id: str, enforce: bool = True) -> dict | None:

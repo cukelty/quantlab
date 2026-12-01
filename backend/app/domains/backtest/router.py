@@ -33,6 +33,11 @@ class IndexRunRequest(BaseModel):
     cost: dict = Field(default_factory=dict)
 
 
+class RunMetaRequest(BaseModel):
+    favorite: bool | None = None
+    tags: list[str] | None = Field(None, description="整体覆盖；空列表表示清空标签")
+
+
 class SweepRequest(BaseModel):
     strategy_id: str
     params: dict = Field(default_factory=dict)
@@ -181,8 +186,18 @@ def runs(limit: int = Query(50, le=500), strategy_id: str | None = None,
          include_derived: bool = Query(False, description="是否包含成本敏感度等派生的临时回测"),
          era: str | None = Query(None, description="口径世代，如 1.6 / pre1.6"),
          engine: str | None = Query(None, description="引擎版本，如 1.5.0"),
-         q: str | None = Query(None, description="关键词：策略/参数/区间/run_id")):
-    return service.list_runs(limit, strategy_id, include_derived, era, engine, q)
+         q: str | None = Query(None, description="关键词：策略/参数/区间/run_id"),
+         tag: str | None = Query(None, description="按标签精确筛选"),
+         favorite_only: bool = Query(False, description="只看收藏")):
+    return service.list_runs(limit, strategy_id, include_derived, era, engine, q, tag, favorite_only)
+
+
+@router.patch("/runs/{run_id}/meta", summary="改收藏与标签（不动回测结果）")
+def patch_run_meta(run_id: str, req: RunMetaRequest):
+    try:
+        return service.set_run_meta(run_id, req.favorite, req.tags)
+    except ValueError as exc:
+        raise HTTPException(404, str(exc)) from exc
 
 
 @router.post("/runs/{run_id}/attribution", summary="重算收益归因（不重跑回测）")

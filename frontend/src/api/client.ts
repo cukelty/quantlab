@@ -95,14 +95,19 @@ export const api = {
   runBacktest: (body: any) => post('/api/backtest/run', body),
   runIndex: (body: any) => post('/api/backtest/run-index', body),
   sweep: (body: any) => post('/api/backtest/sweep', body),
-  runs: (limit = 50, strategyId?: string, filter?: { era?: string; engine?: string; q?: string }) => {
+  runs: (limit = 50, strategyId?: string,
+         filter?: { era?: string; engine?: string; q?: string; tag?: string; favoriteOnly?: boolean }) => {
     const p = new URLSearchParams({ limit: String(limit) })
     if (strategyId) p.set('strategy_id', strategyId)
     if (filter?.era) p.set('era', filter.era)
     if (filter?.engine) p.set('engine', filter.engine)
     if (filter?.q) p.set('q', filter.q)
+    if (filter?.tag) p.set('tag', filter.tag)
+    if (filter?.favoriteOnly) p.set('favorite_only', 'true')
     return get(`/api/backtest/runs?${p.toString()}`)
   },
+  runMeta: (id: string, body: { favorite?: boolean; tags?: string[] }) =>
+    patch(`/api/backtest/runs/${id}/meta`, body),
   run: (id: string) => get(`/api/backtest/runs/${id}`),
   forkStrategy: (sid: string, newId: string) => post(`/api/strategy/${sid}/fork`, { new_id: newId }),
   deleteRun: (id: string) => del(`/api/backtest/runs/${id}`),

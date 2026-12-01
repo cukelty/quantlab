@@ -1,6 +1,6 @@
-import { PlayCircleOutlined, ReloadOutlined } from '@ant-design/icons'
+import { PlayCircleOutlined, PlusOutlined, ReloadOutlined, StarFilled, StarOutlined } from '@ant-design/icons'
 import {
-  Button, Card, Col, DatePicker, Empty, Form, InputNumber, Row, Segmented, Select, Table, Tag,
+  Button, Card, Col, Collapse, DatePicker, Empty, Form, InputNumber, Row, Segmented, Select, Table, Tag,
   message, Progress, Input,
 } from 'antd'
 import dayjs from 'dayjs'
@@ -24,6 +24,10 @@ export default function BacktestCenter() {
   const [kw, setKw] = useState('')
   const [eraF, setEraF] = useState<string>('all')
   const [engF, setEngF] = useState<string>('all')
+  // 研究站里 155 条记录，翻页找不到"上次那条"。收藏和主题标签是唯一低成本的抓手。
+  const [favOnly, setFavOnly] = useState(false)
+  const [tagF, setTagF] = useState<string>('all')
+  const [view, setView] = useState<'list' | 'topic'>('list')
 
   const loadRuns = () => api.runs(500).then(setRuns).catch(() => {})
 
@@ -35,17 +39,58 @@ export default function BacktestCenter() {
     () => Array.from(new Set(runs.map((r) => r.engine_version).filter(Boolean))).sort().reverse(),
     [runs],
   )
+  const tagCount = useMemo(() => {
+    const m = new Map<string, number>()
+    for (const r of runs) {
+      for (const t of String(r.tags || '').split(',').filter(Boolean)) m.set(t, (m.get(t) || 0) + 1)
+    }
+    return Array.from(m.entries()).sort((a, b) => b[1] - a[1])
+  }, [runs])
+
   const shown = useMemo(() => {
     const k = kw.trim().toLowerCase()
     return runs.filter((r) => {
       if (eraF !== 'all' && (r.calc_era || 'pre1.6') !== eraF) return false
       if (engF !== 'all' && r.engine_version !== engF) return false
+      if (favOnly && !r.favorite) return false
+      if (tagF !== 'all' && !String(r.tags || '').split(',').includes(tagF)) return false
       if (!k) return true
       const hay = [r.id, r.strategy_id, r.engine_version, r.calc_era, r.universe,
         JSON.stringify(r.params || {}), r.start_date, r.end_date].join(' ').toLowerCase()
       return hay.includes(k)
     })
-  }, [runs, kw, eraF, engF])
+  }, [runs, kw, eraF, engF, favOnly, tagF])
+
+  const toggleFav = async (r: any) => {
+    const next = !r.favorite
+    setRuns((prev) => prev.map((x) => (x.id === r.id ? { ...x, favorite: next ? 1 : 0 } : x)))
+    try {
+      await api.runMeta(r.id, { favorite: next })
+    } catch {
+      message.error('收藏没存上')
+      loadRuns()
+    }
+  }
+
+  const onTagsSaved = (id: string, tags: string[]) =>
+    setRuns((prev) => prev.map((x) => (x.id === id ? { ...x, tags: tags.join(',') } : x)))
+
+  /** 按主题分组：一个 run 有多个标签会出现在多节，这是主题视角的正常表现。 */
+  const topicGroups = useMemo(() => {
+    const m = new Map<string, any[]>()
+    for (const r of shown) {
+      const ts = String(r.tags || '').split(',').filter(Boolean)
+      for (const t of (ts.length ? ts : ['未分类'])) {
+        if (!m.has(t)) m.set(t, [])
+        m.get(t)!.push(r)
+      }
+    }
+    return Array.from(m.entries()).sort((a, b) => {
+      if (a[0] === '未分类') return 1
+      if (b[0] === '未分类') return -1
+      return b[1].length - a[1].length
+    })
+  }, [shown])
 
   useEffect(() => {
     api.strategies().then((s) => {
@@ -278,22 +323,73 @@ export default function BacktestCenter() {
             extra={<span style={{ color: '#64748b', fontSize: 12 }}>
               共 {runs.length} 条{shown.length !== runs.length ? `，筛出 ${shown.length} 条` : ''}｜点击查看报告
             </span>}>
-            <Row gutter={8} style={{ marginBottom: 12 }}>
-              <Col span={10}>
+            <Row gutter={8} style={{ marginBottom: 8 }}>
+              <Col span={9}>
                 <Input allowClear placeholder="搜策略 / 参数 / 区间 / run_id"
                   value={kw} onChange={(e) => setKw(e.target.value)} />
               </Col>
-              <Col span={7}>
+              <Col span={5}>
                 <Select style={{ width: '100%' }} value={eraF} onChange={setEraF}
                   options={[{ value: 'all', label: '全部口径' },
                     ...eras.map((e: any) => ({ value: e, label: e === 'pre1.6' ? 'pre1.6（旧：参数表单有 bug）' : `口径 ${e}` }))]} />
               </Col>
-              <Col span={7}>
+              <Col span={4}>
                 <Select style={{ width: '100%' }} value={engF} onChange={setEngF}
                   options={[{ value: 'all', label: '全部引擎' },
                     ...engines.map((e: any) => ({ value: e, label: `引擎 ${e}` }))]} />
               </Col>
+              <Col span={3}>
+                <Segmented size="small" block value={favOnly ? 'fav' : 'all'}
+                  onChange={(v) => setFavOnly(v === 'fav')}
+                  options={[{ value: 'all', label: '全部' }, { value: 'fav', label: '★' }]} />
+              </Col>
+              <Col span={3}>
+                <Segmented size="small" block value={view} onChange={(v) => setView(v as any)}
+                  options={[{ value: 'list', label: '列表' }, { value: 'topic', label: '按主题' }]} />
+              </Col>
             </Row>
+            <Row gutter={8} style={{ marginBottom: 12 }}>
+              <Col span={24}>
+                <Select style={{ width: '100%' }} value={tagF} onChange={setTagF} allowClear={false}
+                  options={[{ value: 'all', label: `全部主题（${runs.length} 条）` },
+                    ...tagCount.map(([t, n]) => ({ value: t, label: `${t}（${n}）` }))]} />
+              </Col>
+            </Row>
+            {view === 'topic' ? (
+              <div>
+                {topicGroups.length === 0 && <Empty description="没有符合条件的记录" />}
+                {topicGroups.length > 0 && (
+                  <Collapse
+                    size="small"
+                    defaultActiveKey={topicGroups.filter(([t]) => t !== '未分类').map(([t]) => t)}
+                    items={topicGroups.map(([t, items]) => ({
+                      key: t,
+                      label: <span>{t} <span style={{ color: '#64748b', fontWeight: 400 }}>· {items.length}</span></span>,
+                      children: (
+                        <div>
+                          {items.map((r) => (
+                            <div key={r.id} onClick={() => nav(`/backtests/${r.id}`)}
+                              style={{ display: 'flex', gap: 10, alignItems: 'center', cursor: 'pointer',
+                                padding: '5px 0', borderBottom: '1px solid #1e293b', fontSize: 12 }}>
+                              <span onClick={(e) => { e.stopPropagation(); toggleFav(r) }}
+                                style={{ cursor: 'pointer', color: r.favorite ? '#fadb14' : '#475569' }}>
+                                {r.favorite ? <StarFilled /> : <StarOutlined />}
+                              </span>
+                              <span className="ql-mono" style={{ width: 118 }}>{r.id}</span>
+                              <span style={{ width: 120, color: '#94a3b8' }}>{r.strategy_id}</span>
+                              <span className={r.metrics?.annual_return >= 0 ? 'pos' : 'neg'} style={{ width: 66 }}>
+                                {r.metrics?.annual_return === undefined ? '—' : fmtPct(r.metrics.annual_return)}
+                              </span>
+                              <span style={{ color: '#64748b' }}>{r.start_date} ~ {r.end_date}</span>
+                            </div>
+                          ))}
+                        </div>
+                      ),
+                    }))}
+                  />
+                )}
+              </div>
+            ) : (
             <Table
               size="small"
               rowKey="id"
@@ -302,7 +398,21 @@ export default function BacktestCenter() {
               pagination={{ pageSize: 9, size: 'small', showSizeChanger: false }}
               onRow={(r) => ({ onClick: () => nav(`/backtests/${r.id}`), style: { cursor: 'pointer' } })}
               columns={[
+                {
+                  title: '', width: 34, fixed: 'left' as const,
+                  render: (_, r: any) => (
+                    <span onClick={(e) => { e.stopPropagation(); toggleFav(r) }}
+                      title={r.favorite ? '取消收藏' : '收藏'}
+                      style={{ cursor: 'pointer', color: r.favorite ? '#fadb14' : '#475569' }}>
+                      {r.favorite ? <StarFilled /> : <StarOutlined />}
+                    </span>
+                  ),
+                },
                 { title: 'ID', dataIndex: 'id', width: 130, render: (v) => <Link to={`/backtests/${v}`} className="ql-mono">{v}</Link> },
+                {
+                  title: '主题', width: 168,
+                  render: (_, r: any) => <TagEditor run={r} onSaved={onTagsSaved} />,
+                },
                 { title: '策略', dataIndex: 'strategy_id', width: 130 },
                 {
                   title: '口径', width: 96,
@@ -334,9 +444,49 @@ export default function BacktestCenter() {
                 { title: '创建', dataIndex: 'created_at', width: 130, render: (v) => dayjs(v).format('MM-DD HH:mm') },
               ]}
             />
+            )}
           </Card>
         </Col>
       </Row>
+    </div>
+  )
+}
+
+/** 标签编辑：一条 run 的研究主题。加/删都立刻落库，不用进详情页。 */
+function TagEditor({ run, onSaved }: { run: any; onSaved: (id: string, tags: string[]) => void }) {
+  const tags: string[] = String(run.tags || '').split(',').filter(Boolean)
+  const [adding, setAdding] = useState(false)
+  const [val, setVal] = useState('')
+
+  const save = async (next: string[]) => {
+    try {
+      const r = await api.runMeta(run.id, { tags: next })
+      onSaved(run.id, r.tags)
+    } catch {
+      message.error('标签没存上')
+    }
+  }
+
+  return (
+    <div onClick={(e) => e.stopPropagation()} style={{ display: 'flex', gap: 3, flexWrap: 'wrap' }}>
+      {tags.map((t) => (
+        <Tag key={t} closable onClose={(e) => { e.preventDefault(); save(tags.filter((x) => x !== t)) }}
+          style={{ marginInlineEnd: 0, fontSize: 11, lineHeight: '17px' }}>{t}</Tag>
+      ))}
+      {adding ? (
+        <Input size="small" autoFocus value={val} onChange={(e) => setVal(e.target.value)}
+          style={{ width: 88, height: 20, fontSize: 11 }}
+          onPressEnter={() => {
+            const t = val.trim()
+            if (t && !tags.includes(t)) save([...tags, t])
+            setVal('')
+            setAdding(false)
+          }}
+          onBlur={() => { setVal(''); setAdding(false) }} />
+      ) : (
+        <Tag icon={<PlusOutlined />} onClick={() => setAdding(true)}
+          style={{ cursor: 'pointer', borderStyle: 'dashed', marginInlineEnd: 0, fontSize: 11, lineHeight: '17px' }} />
+      )}
     </div>
   )
 }
