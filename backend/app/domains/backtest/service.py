@@ -11,7 +11,7 @@ from datetime import date, datetime
 import pandas as pd
 
 from app.core.config import settings
-from app.domains.backtest import ENGINE_VERSION
+from app.domains.backtest import CALC_ERA, ENGINE_VERSION
 from app.domains.backtest.engine import BENCHMARK_MODES, Cancelled as EngineCancelled, run_backtest
 from app.domains.backtest.rules import CostConfig
 from app.domains.market import service as market_service
@@ -62,6 +62,41 @@ def precheck(universe: str, benchmark: str) -> str | None:
 
 def _now() -> str:
     return datetime.now().isoformat(timespec="seconds")
+
+
+def _dividend_adjust(benchmark: str, metrics: dict, *, same_side: bool = False) -> dict | None:
+    """把"基准是价格指数"这件事量化出来。
+
+    策略净值按 adj_factor 补了股数（含分红），基准是价格指数（不含分红）。
+    两边差的就是这只指数的股息率，所以 `excess_cagr` 系统性高估了这么多。
+    不是估计值：股息率取自中证官方估值表（科创50 0.26% / 沪深300 2.94% / 上证50 3.44%）。
+
+    对 `excess_cagr_vs_ew` 不做修正——那个基准是同一批股票、同一套 adj_factor，
+    口径本来就一致，动了反而会引入新偏差。
+
+    `same_side=True` 用于指数回测：策略持有的就是这条价格指数，
+    买卖两边都不含分红，超额口径一致，不能扣（扣了等于凭空减掉收益）。
+    """
+    if not str(benchmark).startswith("index:"):
+        return None
+    from app.domains.market import index_sync
+
+    code = str(benchmark).split(":", 1)[1]
+    y = index_sync.div_yield(code)
+    if not y:
+        return None
+    raw = metrics.get("excess_cagr")
+    adj = None
+    if raw is not None:
+        adj = round(float(raw), 4) if same_side else round(float(raw) - float(y), 4)
+    return {
+        "index": code,
+        "yield": round(float(y), 6),
+        "excess_raw": None if raw is None else round(float(raw), 4),
+        "excess_adj": adj,
+        "same_side": same_side,
+        "source": "中证指数官方估值表（股息率1，最近一次同步）",
+    }
 
 
 def data_snapshot_id() -> str:
@@ -348,11 +383,12 @@ def run_backtest_task(ctx: TaskContext, payload: dict) -> dict:
 
     with get_db() as db:
         db.execute(
-            """INSERT INTO runs(id,strategy_id,strategy_version,engine_version,params,universe,
+            """INSERT INTO runs(id,strategy_id,strategy_version,engine_version,calc_era,params,universe,
                  start_date,end_date,cost_config,data_snapshot,status,created_at,user_id,purpose)
-               VALUES(?,?,?,?,?,?,?,?,?,?,?,?,?,?)
-               ON CONFLICT(id) DO UPDATE SET status='running', created_at=excluded.created_at""",
-            (run_id, sid, version, ENGINE_VERSION, json.dumps(params, ensure_ascii=False),
+               VALUES(?,?,?,?,?,?,?,?,?,?,?,?,?,?,?)
+               ON CONFLICT(id) DO UPDATE SET status='running', created_at=excluded.created_at,
+                 calc_era=excluded.calc_era""",
+            (run_id, sid, version, ENGINE_VERSION, CALC_ERA, json.dumps(params, ensure_ascii=False),
              universe, start, end, json.dumps(cost.to_dict()), data_snapshot_id(), "running", _now(),
              auth.current_user_id() or "local", payload.get("purpose") or "manual"),
         )
@@ -398,6 +434,7 @@ def run_backtest_task(ctx: TaskContext, payload: dict) -> dict:
         "cost": cost.to_dict(),
         "benchmark": benchmark,
         "benchmark_is_index": benchmark.startswith("index:"),
+        "benchmark_dividend": _dividend_adjust(benchmark, result.metrics),
         # 数据缺口本身也是结论的一部分：缺了多少、缺的是不是退市股
         "data_bias": bias,
         # 哪个撮合引擎、用了哪些规则，必须写在结果里 ——
@@ -486,11 +523,12 @@ def run_index_task(ctx: TaskContext, payload: dict) -> dict:
 
     with get_db() as db:
         db.execute(
-            """INSERT INTO runs(id,strategy_id,strategy_version,engine_version,params,universe,
+            """INSERT INTO runs(id,strategy_id,strategy_version,engine_version,calc_era,params,universe,
                  start_date,end_date,cost_config,data_snapshot,status,created_at,user_id,purpose)
-               VALUES(?,?,?,?,?,?,?,?,?,?,?,?,?,?)
-               ON CONFLICT(id) DO UPDATE SET status='running', created_at=excluded.created_at""",
-            (run_id, sid, version, ENGINE_VERSION, json.dumps(params, ensure_ascii=False),
+               VALUES(?,?,?,?,?,?,?,?,?,?,?,?,?,?,?)
+               ON CONFLICT(id) DO UPDATE SET status='running', created_at=excluded.created_at,
+                 calc_era=excluded.calc_era""",
+            (run_id, sid, version, ENGINE_VERSION, CALC_ERA, json.dumps(params, ensure_ascii=False),
              universe, start, end, json.dumps(cost_payload), data_snapshot_id(), "running", _now(),
              auth.current_user_id() or "local", payload.get("purpose") or "manual"),
         )
@@ -531,6 +569,8 @@ def run_index_task(ctx: TaskContext, payload: dict) -> dict:
         "cost": cost_payload,
         "benchmark": f"index:{code}",
         "benchmark_is_index": True,
+        "benchmark_dividend": _dividend_adjust(f"index:{code}", result["metrics"],
+                                               same_side=True),
         # 单指数没有"成分股缺了几只"的问题，但要显式说明，不能让读者以为漏算了
         "data_bias": {"missing": 0, "quality": {}, "delisted_after_start": 0,
                       "note": "单指数回测，无成分股缺口/幸存者偏差问题；数据是价格指数，不含分红"},
@@ -690,8 +730,14 @@ def _visible_owner() -> str | None:
 
 
 def list_runs(limit: int = 50, strategy_id: str | None = None,
-              include_derived: bool = False) -> list[dict]:
-    q = "SELECT * FROM runs "
+              include_derived: bool = False, era: str | None = None,
+              engine: str | None = None, q: str | None = None) -> list[dict]:
+    """era/engine/q 是"把不可比的记录分开"用的，不是搜索便利。
+
+    141 个 run 横跨 engine 1.0→1.5.0、参数表单 bug 前后、基准口径改过两次。
+    它们在一个列表里按年化排序，等于把不同年份的体检报告混着比。
+    """
+    q_sql = "SELECT * FROM runs "
     where, args = [], []
     if not include_derived:
         where.append("(purpose IS NULL OR purpose='manual')")
@@ -702,12 +748,24 @@ def list_runs(limit: int = 50, strategy_id: str | None = None,
     if strategy_id:
         where.append("strategy_id=?")
         args.append(strategy_id)
+    if era:
+        where.append("COALESCE(calc_era,'pre1.6')=?")
+        args.append(era)
+    if engine:
+        where.append("engine_version=?")
+        args.append(engine)
+    if q:
+        # 用户搜的通常是策略名/参数/区间，不是 run_id。都覆盖。
+        like = f"%{q.strip()}%"
+        where.append("(id LIKE ? OR strategy_id LIKE ? OR engine_version LIKE ? "
+                     "OR COALESCE(params,'') LIKE ? OR COALESCE(universe,'') LIKE ?)")
+        args.extend([like] * 5)
     if where:
-        q += "WHERE " + " AND ".join(where) + " "
-    q += "ORDER BY created_at DESC LIMIT ?"
+        q_sql += "WHERE " + " AND ".join(where) + " "
+    q_sql += "ORDER BY created_at DESC LIMIT ?"
     args.append(limit)
     with get_db() as db:
-        rows = db.execute(q, args).fetchall()
+        rows = db.execute(q_sql, args).fetchall()
     out = []
     for r in rows:
         d = dict(r)

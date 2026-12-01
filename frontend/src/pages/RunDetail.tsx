@@ -292,10 +292,22 @@ export default function RunDetail() {
             else if (kind === 'int') text = Number(v).toLocaleString()
             else text = fmtNum(v)
           }
+          // 分红口径：策略净值含分红（adj_factor 补股数），基准是价格指数不含。
+          // 这行小字就是"超额该扣多少"，数字来自中证官方估值表，不是估的。
+          const bd = res?.benchmark_dividend
+          let sub = ''
+          if (k === 'excess_cagr' && bd?.yield) {
+            sub = bd.same_side
+              ? `基准股息率 ${fmtPct(bd.yield)}，两边同为价格指数`
+              : `基准不含分红，扣 ${fmtPct(bd.yield)} 后 ${fmtPct(bd.excess_adj)}`
+          }
           return (
             <div className="metric-cell" key={k}>
               <div className="k">{label}</div>
               <div className={`v ${cls}`}>{text}</div>
+              {sub ? (
+                <div className="k" style={{ marginTop: 2, lineHeight: 1.3, whiteSpace: 'normal' }}>{sub}</div>
+              ) : null}
             </div>
           )
         })}

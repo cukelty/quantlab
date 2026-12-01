@@ -1,10 +1,10 @@
 import { PlayCircleOutlined, ReloadOutlined } from '@ant-design/icons'
 import {
-  Button, Card, Col, DatePicker, Form, InputNumber, Row, Segmented, Select, Table, Tag,
-  message, Progress,
+  Button, Card, Col, DatePicker, Empty, Form, InputNumber, Row, Segmented, Select, Table, Tag,
+  message, Progress, Input,
 } from 'antd'
 import dayjs from 'dayjs'
-import { useEffect, useState } from 'react'
+import { useEffect, useMemo, useState } from 'react'
 import { Link, useNavigate } from 'react-router-dom'
 import { api, fmtNum, fmtPct, waitTask } from '../api/client'
 import SchemaFields, { defaultsOf } from '../components/ParamForm'
@@ -19,8 +19,33 @@ export default function BacktestCenter() {
   const [mode, setMode] = useState<'stock' | 'index'>('stock')
   const [idxList, setIdxList] = useState<any[]>([])
   const [form] = Form.useForm()
+  // 列表筛选：141 条记录横跨三个引擎版本、参数表单 bug 前后、两套基准口径。
+  // 混在一起按年化排序是在比不同年份的体检报告，所以先把口径分开。
+  const [kw, setKw] = useState('')
+  const [eraF, setEraF] = useState<string>('all')
+  const [engF, setEngF] = useState<string>('all')
 
-  const loadRuns = () => api.runs(50).then(setRuns).catch(() => {})
+  const loadRuns = () => api.runs(500).then(setRuns).catch(() => {})
+
+  const eras = useMemo(
+    () => Array.from(new Set(runs.map((r) => r.calc_era || 'pre1.6'))).sort().reverse(),
+    [runs],
+  )
+  const engines = useMemo(
+    () => Array.from(new Set(runs.map((r) => r.engine_version).filter(Boolean))).sort().reverse(),
+    [runs],
+  )
+  const shown = useMemo(() => {
+    const k = kw.trim().toLowerCase()
+    return runs.filter((r) => {
+      if (eraF !== 'all' && (r.calc_era || 'pre1.6') !== eraF) return false
+      if (engF !== 'all' && r.engine_version !== engF) return false
+      if (!k) return true
+      const hay = [r.id, r.strategy_id, r.engine_version, r.calc_era, r.universe,
+        JSON.stringify(r.params || {}), r.start_date, r.end_date].join(' ').toLowerCase()
+      return hay.includes(k)
+    })
+  }, [runs, kw, eraF, engF])
 
   useEffect(() => {
     api.strategies().then((s) => {
@@ -249,16 +274,49 @@ export default function BacktestCenter() {
         </Col>
 
         <Col xs={24} lg={16}>
-          <Card className="panel" title="回测记录" extra={<span style={{ color: '#64748b', fontSize: 12 }}>点击查看报告</span>}>
+          <Card className="panel" title="回测记录"
+            extra={<span style={{ color: '#64748b', fontSize: 12 }}>
+              共 {runs.length} 条{shown.length !== runs.length ? `，筛出 ${shown.length} 条` : ''}｜点击查看报告
+            </span>}>
+            <Row gutter={8} style={{ marginBottom: 12 }}>
+              <Col span={10}>
+                <Input allowClear placeholder="搜策略 / 参数 / 区间 / run_id"
+                  value={kw} onChange={(e) => setKw(e.target.value)} />
+              </Col>
+              <Col span={7}>
+                <Select style={{ width: '100%' }} value={eraF} onChange={setEraF}
+                  options={[{ value: 'all', label: '全部口径' },
+                    ...eras.map((e: any) => ({ value: e, label: e === 'pre1.6' ? 'pre1.6（旧：参数表单有 bug）' : `口径 ${e}` }))]} />
+              </Col>
+              <Col span={7}>
+                <Select style={{ width: '100%' }} value={engF} onChange={setEngF}
+                  options={[{ value: 'all', label: '全部引擎' },
+                    ...engines.map((e: any) => ({ value: e, label: `引擎 ${e}` }))]} />
+              </Col>
+            </Row>
             <Table
               size="small"
               rowKey="id"
-              dataSource={runs}
-              pagination={{ pageSize: 9, size: 'small' }}
+              dataSource={shown}
+              locale={{ emptyText: <Empty description="没有符合条件的记录" /> }}
+              pagination={{ pageSize: 9, size: 'small', showSizeChanger: false }}
               onRow={(r) => ({ onClick: () => nav(`/backtests/${r.id}`), style: { cursor: 'pointer' } })}
               columns={[
                 { title: 'ID', dataIndex: 'id', width: 130, render: (v) => <Link to={`/backtests/${v}`} className="ql-mono">{v}</Link> },
                 { title: '策略', dataIndex: 'strategy_id', width: 130 },
+                {
+                  title: '口径', width: 96,
+                  render: (_, r: any) => {
+                    const era = r.calc_era || 'pre1.6'
+                    const newEra = era !== 'pre1.6'
+                    return (
+                      <Tag color={newEra ? 'green' : 'default'}
+                        title={newEra ? '参数表单已修、超额可扣分红' : '参数表单 bug 期间：界面改的参数没提交，跑的是默认值'}>
+                        {era}
+                      </Tag>
+                    )
+                  },
+                },
                 { title: '区间', width: 180, render: (_, r: any) => `${r.start_date} ~ ${r.end_date}` },
                 {
                   title: '年化', width: 80,

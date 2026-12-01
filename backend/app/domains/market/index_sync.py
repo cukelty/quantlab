@@ -19,9 +19,11 @@ from __future__ import annotations
 
 import logging
 import time
+from pathlib import Path
 
 import pandas as pd
 
+from app.core.config import settings
 from app.domains.market import storage
 
 logger = logging.getLogger("quantlab.index")
@@ -194,6 +196,81 @@ def has_index(code: str) -> bool:
     return not index_frame(code).empty
 
 
+# ---------------------------------------------------------------- 股息率
+# 价格指数不含分红，而策略净值含分红（按 adj_factor 补股数）。
+# 拿价格指数当基准，"超额"就系统性高估了这只指数的股息率。
+#
+# 全收益指数（H00300）在各家免费源上都拉不到；中证官网的估值表能给出
+# 最近 20 个交易日的股息率。够用：要修正的不是"每天的股息率怎么变"，
+# 而是"这只指数大概分多少红"。科创50 是 0.26%，上证50 是 3.44%——
+# 差 13 倍，用一个常数去修正是错的。
+DIV_COLUMNS = ["date", "code", "yield_ttm", "yield_ann"]
+
+
+def _div_path() -> Path:
+    return settings.data_dir / "dividends" / "index_yield.parquet"
+
+
+def sync_div_yield(codes: list[str] | None = None) -> list[dict]:
+    """拉中证官方估值表的股息率快照，累加进本地 parquet。"""
+    codes = codes or DEFAULT_CODES
+    path = _div_path()
+    old = pd.read_parquet(path) if path.exists() else pd.DataFrame(columns=DIV_COLUMNS)
+    out, frames = [], []
+    for code in codes:
+        if is_us(code):
+            out.append({"code": code, "ok": False, "error": "美股指数没有中证估值表"})
+            continue
+        df = None
+        for attempt in range(3):
+            try:
+                import akshare as ak
+                df = ak.stock_zh_index_value_csindex(symbol=code)
+                break
+            except Exception as exc:  # noqa: BLE001
+                last = f"{type(exc).__name__}: {exc}"[:120]
+                if attempt == 2:
+                    out.append({"code": code, "ok": False, "error": last})
+                else:
+                    time.sleep(1.5)
+        if df is None or df.empty:
+            continue
+        part = pd.DataFrame({
+            "date": pd.to_datetime(df["日期"]).dt.strftime("%Y-%m-%d"),
+            "code": code,
+            "yield_ttm": pd.to_numeric(df["股息率1"], errors="coerce"),
+            "yield_ann": pd.to_numeric(df["股息率2"], errors="coerce"),
+        }).dropna(subset=["yield_ttm"])
+        frames.append(part)
+        latest = part.sort_values("date").iloc[-1]
+        out.append({"code": code, "ok": True, "rows": int(len(part)),
+                    "date": latest["date"],
+                    "yield_ttm": round(float(latest["yield_ttm"]), 4),
+                    "yield_ann": round(float(latest["yield_ann"]), 4)
+                    if pd.notna(latest["yield_ann"]) else None})
+    if frames:
+        merged = pd.concat([old, *frames], ignore_index=True)
+        merged = merged.drop_duplicates(subset=["date", "code"], keep="last")
+        path.parent.mkdir(parents=True, exist_ok=True)
+        merged.to_parquet(path, index=False)
+    return out
+
+
+def div_yield(code: str) -> float | None:
+    """这只指数最近一次同步到的股息率（小数，0.0294 = 2.94%）。美股返回 None。"""
+    if is_us(code):
+        return None
+    path = _div_path()
+    if not path.exists():
+        return None
+    df = pd.read_parquet(path)
+    sub = df[df["code"] == code].sort_values("date")
+    if sub.empty:
+        return None
+    v = sub.iloc[-1]["yield_ttm"]
+    return round(float(v) / 100.0, 6) if pd.notna(v) else None
+
+
 def catalog() -> list[dict]:
     """全量清单 + 本地同步状态，给前端下拉和数据中心用。"""
     rows = []
@@ -210,5 +287,6 @@ def catalog() -> list[dict]:
             "start": df.index.min().strftime("%Y-%m-%d") if len(df) else None,
             "end": df.index.max().strftime("%Y-%m-%d") if len(df) else None,
             "default": code in DEFAULT_CODES,
+            "div_yield": div_yield(code),
         })
     return rows

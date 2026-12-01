@@ -62,6 +62,17 @@ def sync_index_many(codes: str | None = Query(None, description="逗号分隔；
     return {"ok": sum(1 for r in results if r.get("ok")), "total": len(results), "items": results}
 
 
+@router.post("/index/sync-dividend", summary="同步指数股息率（超额口径修正用）")
+def sync_index_dividend(codes: str | None = Query(None, description="逗号分隔；默认 5 个")):
+    from app.domains.market import index_sync
+
+    wanted = [c.strip() for c in codes.split(",") if c.strip()] if codes else None
+    results = index_sync.sync_div_yield(wanted)
+    ok = [r for r in results if r.get("ok")]
+    return {"results": results, "ok": len(ok), "failed": len(results) - len(ok),
+            "note": "美股指数与中证未覆盖的指数没有官方股息率，超额不做修正"}
+
+
 @router.get("/index/list", summary="指数清单（含同步状态）")
 def list_index():
     from app.domains.market import index_sync

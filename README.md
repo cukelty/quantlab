@@ -186,6 +186,19 @@ class Strategy:
 > 200 日均线择时在沪深300、科创50、纳指100、标普500 上全部跑输买入持有 3~5 个百分点。
 > 回撤确实降了，但那是用收益换的，不是免费的。
 
+### 口径世代与分红（为什么列表里要分代）
+
+`ENGINE_VERSION` 管"怎么算净值"，`CALC_ERA` 管"喂进去的东西对不对"，两个版本号分工：
+
+- 引擎改规则 → `ENGINE_VERSION` +1，`run_id` 变，旧缓存自动失效；
+- 只是输入口径变了（参数表单 bug 修了、超额开始扣分红）→ `CALC_ERA` +1，`run_id` **不变**，
+  否则 141 个算得没错的历史 run 会一起作废。
+
+回测列表按 `口径 / 引擎 / 关键词` 筛选，旧记录标 `pre1.6`（那一代从界面改的参数没提交，
+跑的都是默认值）。详情页的"超额年化"下面有一行小字：策略含分红、基准是价格指数不含，
+要扣掉这只指数的股息率（沪深300 2.94%、科创50 0.26%，差 13 倍，不能用常数）。
+详见 [docs/15-credibility-ops.md](docs/15-credibility-ops.md)。
+
 ### 数据边界（幸存者偏差与 PIT）
 
 - **退市股拿不到行情**：新浪/腾讯/东财对已退市代码普遍返回空（实测），所以退市股在回测里仍然"不存在"。
@@ -313,6 +326,7 @@ GET  /api/system/dashboard          首页概览
 GET  /api/market/providers          数据源可用性
 POST /api/market/update             触发数据更新（异步任务）
 GET  /api/market/bars               单标的 K 线
+POST /api/market/index/sync-dividend 指数股息率同步（超额口径修正用）
 
 GET  /api/auth/status               是否需要登录 / 有没有账号
 POST /api/auth/login                登录（返回 Bearer token）
@@ -325,7 +339,8 @@ GET  /api/strategy/{id}/versions    版本历史
 
 POST /api/backtest/run              提交回测（异步）
 POST /api/backtest/runs/{id}/share  生成只读分享链接
-GET  /api/backtest/runs/{id}        回测详情（含完整结果 + credibility + holdout）
+GET  /api/backtest/runs             回测列表（era / engine / q 过滤）
+GET  /api/backtest/runs/{id}        回测详情（含完整结果 + credibility + holdout + benchmark_dividend）
 GET  /api/backtest/runs/{id}/cost-sensitivity   成本 1×/2×/3×/5× + breakeven
 GET  /api/backtest/runs/{id}/capacity           资金容量（冲击成本）
 POST /api/backtest/sweep            参数扫描（异步，含 DSR 与 credibility）

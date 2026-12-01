@@ -216,6 +216,11 @@ def _migrate(conn: sqlite3.Connection) -> None:
     # 就往列表里塞 4 条看不出关系的记录。
     if "purpose" not in cols:
         conn.execute("ALTER TABLE runs ADD COLUMN purpose TEXT")
+    # 口径世代：引擎没变、但输入口径变了（参数表单 bug、超额未扣分红）。
+    # 老记录一律标 pre1.6，新 run 由服务层写当前 CALC_ERA。
+    if "calc_era" not in cols:
+        conn.execute("ALTER TABLE runs ADD COLUMN calc_era TEXT DEFAULT 'pre1.6'")
+        conn.execute("UPDATE runs SET calc_era='pre1.6' WHERE calc_era IS NULL")
     sym_cols = {r["name"] for r in conn.execute("PRAGMA table_info(symbols)").fetchall()}
     if "delisted_date" not in sym_cols:
         conn.execute("ALTER TABLE symbols ADD COLUMN delisted_date TEXT")

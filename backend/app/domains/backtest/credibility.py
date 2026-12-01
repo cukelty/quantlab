@@ -12,8 +12,9 @@ from __future__ import annotations
 GRADE_ORDER = {"A": 0, "B": 1, "C": 2}
 
 
-def _check(ok: bool, level: str, text: str) -> dict:
-    return {"ok": bool(ok), "level": level, "text": text}
+def _check(ok: bool, level: str, text: str, info: bool = False) -> dict:
+    """info=True：只提示，不参与评级。用于"偏差已知且已量化、不影响结论方向"的项。"""
+    return {"ok": bool(ok), "level": level, "text": text, "info": info}
 
 
 def credibility(metrics: dict | None, result: dict | None = None,
@@ -97,6 +98,24 @@ def credibility(metrics: dict | None, result: dict | None = None,
                              f"（{cur}计价"
                              + ("，另不含人民币汇率变动" if cur == "USD" else "") + "）"))
 
+    # ---- 分红口径：策略含分红 vs 基准不含 ----
+    # 这是最容易被漏掉的一条：+10% 超额里可能有 3pp 只是"股票分了红、指数没算"。
+    bd = result.get("benchmark_dividend") or {}
+    if bd.get("yield"):
+        if is_index:
+            checks.append(_check(
+                True, "low",
+                f"策略与基准同为价格指数（{bd['index']}，股息率 {float(bd['yield']):.2%}），"
+                f"两边都不含分红，超额口径一致；但绝对收益比全收益口径低这么多"))
+        else:
+            f = float(bd["yield"])
+            raw, adj = bd.get("excess_raw"), bd.get("excess_adj")
+            if raw is not None and adj is not None:
+                checks.append(_check(
+                    False, "low",
+                    f"策略含分红、基准（{bd['index']}）不含：超额 {raw:+.2%} 里约 {f:.2%} 是股息率差，"
+                    f"扣掉后 {adj:+.2%}", info=True))
+
     # ---- 成交可行性 ----
     fq = metrics.get("fill_quality") or {}
     if fq.get("sell_attempts"):
@@ -127,7 +146,7 @@ def credibility(metrics: dict | None, result: dict | None = None,
                              f"这段之后不再干净"))
 
     # ---- 汇总 ----
-    fails = [c for c in checks if not c["ok"]]
+    fails = [c for c in checks if not c["ok"] and not c.get("info")]
     hard = [c for c in fails if c["level"] == "high"]
     grade = "A" if not fails else ("B" if not hard else "C")
     score = round(100 * (len(checks) - len(fails)) / max(len(checks), 1))

@@ -177,9 +177,12 @@ def cost_sensitivity(run_id: str):
 
 
 @router.get("/runs", summary="回测列表")
-def runs(limit: int = Query(50, le=200), strategy_id: str | None = None,
-         include_derived: bool = Query(False, description="是否包含成本敏感度等派生的临时回测")):
-    return service.list_runs(limit, strategy_id, include_derived)
+def runs(limit: int = Query(50, le=500), strategy_id: str | None = None,
+         include_derived: bool = Query(False, description="是否包含成本敏感度等派生的临时回测"),
+         era: str | None = Query(None, description="口径世代，如 1.6 / pre1.6"),
+         engine: str | None = Query(None, description="引擎版本，如 1.5.0"),
+         q: str | None = Query(None, description="关键词：策略/参数/区间/run_id")):
+    return service.list_runs(limit, strategy_id, include_derived, era, engine, q)
 
 
 @router.get("/runs/{run_id}", summary="回测详情（含完整结果）")
