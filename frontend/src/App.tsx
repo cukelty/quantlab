@@ -1,5 +1,5 @@
 import {
-  ApiOutlined, AreaChartOutlined, DatabaseOutlined, ExperimentOutlined,
+  ApiOutlined, AreaChartOutlined, BulbOutlined, DatabaseOutlined, ExperimentOutlined,
   FundOutlined, HomeOutlined, LineChartOutlined, RocketOutlined, SafetyOutlined, SettingOutlined, ThunderboltOutlined, UserOutlined,
 } from '@ant-design/icons'
 import { Button, Layout, Menu, Space, Spin, Tag, Tooltip } from 'antd'
@@ -15,6 +15,7 @@ const StrategyCenter = lazy(() => import('./pages/StrategyCenter'))
 const StrategyDetail = lazy(() => import('./pages/StrategyDetail'))
 const BacktestCenter = lazy(() => import('./pages/BacktestCenter'))
 const RunDetail = lazy(() => import('./pages/RunDetail'))
+const Findings = lazy(() => import('./pages/Findings'))
 const FactorLab = lazy(() => import('./pages/FactorLab'))
 const Validation = lazy(() => import('./pages/Validation'))
 const PaperTrade = lazy(() => import('./pages/PaperTrade'))
@@ -29,6 +30,7 @@ const NAV = [
   { key: '/data', icon: <DatabaseOutlined />, label: '数据中心' },
   { key: '/strategies', icon: <ThunderboltOutlined />, label: '策略中心' },
   { key: '/backtests', icon: <AreaChartOutlined />, label: '回测中心' },
+  { key: '/findings', icon: <BulbOutlined />, label: '结论墙' },
   { key: '/factors', icon: <LineChartOutlined />, label: '因子实验室' },
   { key: '/validation', icon: <SafetyOutlined />, label: '验证工作台' },
   { key: '/paper', icon: <RocketOutlined />, label: '纸面交易' },
@@ -134,6 +136,7 @@ export default function App() {
             <Route path="/strategies/:id" element={<StrategyDetail />} />
             <Route path="/backtests" element={<BacktestCenter />} />
             <Route path="/backtests/:id" element={<RunDetail />} />
+            <Route path="/findings" element={<Findings />} />
             <Route path="/factors" element={<FactorLab />} />
             <Route path="/validation" element={<Validation />} />
             <Route path="/paper" element={<PaperTrade />} />

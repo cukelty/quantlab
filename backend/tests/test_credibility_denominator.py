@@ -40,3 +40,29 @@ def test_symbols_list_wins_over_universe_n():
     got = credibility(_base(), res)
     hit = [c for c in got["checks"] if "占池子" in c["text"]]
     assert "25.0%" in hit[0]["text"], hit
+
+
+def test_high_alpha_low_r2_is_not_endorsed():
+    """t 值够但模型没解释力：不能打勾说"超额可归因"。
+
+    实盘例子：state_switch_mom α=37%、t=3.53、R²=0.39（一半时间空仓，β 时变）。
+    旧逻辑只看 t，直接打勾，等于拿假 alpha 给人背书。
+    """
+    res = {"symbols": [], "data_bias": {"universe_n": 300, "quality": {"blocked_n": 0}},
+           "attribution": {"applicable": True, "alpha_annual": 0.37, "alpha_t": 3.53,
+                           "r2": 0.387, "months": 81, "verdict": "真 alpha + size 暴露"}}
+    got = credibility({"periods": 1900, "annual_return": 0.28, "sharpe": 1.0,
+                       "max_drawdown": -0.28, "benchmark_mode": "index:000300"}, res)
+    hit = [c for c in got["checks"] if "不能当 alpha 用" in c["text"]]
+    assert hit, [c["text"] for c in got["checks"]]
+    assert hit[0]["ok"] is False
+
+
+def test_high_alpha_high_r2_is_endorsed():
+    res = {"symbols": [], "data_bias": {"universe_n": 300, "quality": {"blocked_n": 0}},
+           "attribution": {"applicable": True, "alpha_annual": 0.12, "alpha_t": 2.8,
+                           "r2": 0.72, "months": 81, "verdict": "真 alpha"}}
+    got = credibility({"periods": 1900, "annual_return": 0.2, "sharpe": 1.0,
+                       "max_drawdown": -0.15, "benchmark_mode": "index:000300"}, res)
+    hit = [c for c in got["checks"] if "超额可归因" in c["text"]]
+    assert hit and hit[0]["ok"] is True

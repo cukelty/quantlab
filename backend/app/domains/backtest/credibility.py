@@ -153,13 +153,22 @@ def credibility(metrics: dict | None, result: dict | None = None,
     attr = result.get("attribution") or {}
     if attr.get("applicable"):
         t_alpha = abs(float(attr.get("alpha_t") or 0.0))
+        r2 = float(attr.get("r2") or 0.0)
         if attr.get("verdict") == "无超额可归因":
             checks.append(_check(True, "low",
                                  "与同池等权基准打平，没有需要解释的超额", info=True))
-        elif t_alpha >= 2.0:
+        elif t_alpha >= 2.0 and r2 >= 0.45:
             checks.append(_check(True, "low",
                                  f"超额可归因：α {attr.get('alpha_annual', 0) * 100:+.1f}%/年，"
                                  f"t={t_alpha:.2f}，四因子解释不掉这部分"))
+        elif t_alpha >= 2.0:
+            # t 值够但模型几乎没解释力：这是"归因模型不适用"，不是"发现了 alpha"。
+            # 择时/仓位大幅变化的策略，常数 β 会把"波动被削掉"记进 α。
+            # 之前这里只看 t，把 state_switch_mom 的 α=37%、R²=0.39 直接打了勾。
+            checks.append(_check(False, "mid",
+                                 f"α 显著（{attr.get('alpha_annual', 0) * 100:+.1f}%/年，t={t_alpha:.2f}）"
+                                 f"但四因子只解释了 {r2 * 100:.0f}% 的波动："
+                                 f"仓位变化大的策略，常数 β 会把降波动记成 α，这个数不能当 alpha 用"))
         else:
             checks.append(_check(False, "mid",
                                  f"α 不显著（{attr.get('alpha_annual', 0) * 100:+.1f}%/年，t={t_alpha:.2f}）："

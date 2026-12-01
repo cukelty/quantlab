@@ -1,4 +1,7 @@
 import { ArrowLeftOutlined, DeleteOutlined, DownloadOutlined, LinkOutlined } from '@ant-design/icons'
+import CredibilityCard from '../components/CredibilityCard'
+import VerdictCard from '../components/VerdictCard'
+import PositionChart from '../components/PositionChart'
 import { Alert, Button, Card, Col, Descriptions, Input, Modal, Popconfirm, Row, Space, Table, Tabs, Tag, message } from 'antd'
 import { useEffect, useMemo, useState } from 'react'
 import { Link, useNavigate, useParams } from 'react-router-dom'
@@ -116,6 +119,24 @@ export default function RunDetail() {
     ],
   }), [res])
 
+  // 哪几个月是"空仓"：整月平均仓位低于 10% 就算。
+  // 热力图上的 0.0 有两种含义——"空仓没参与"和"满仓但收益为零"，
+  // 不区分的话，2022 一整行 0.0 会被读成数据缺失。
+  const flatMonths = useMemo(() => {
+    const acc: Record<string, { n: number; held: number }> = {}
+    for (const d of res?.timeline || []) {
+      const ym = String(d.date).slice(0, 7)
+      const eq = Number(d.equity) || 0
+      const cash = Number(d.cash) || 0
+      const a = acc[ym] || (acc[ym] = { n: 0, held: 0 })
+      a.n += 1
+      if (eq > 0 && 1 - cash / eq > 0.02) a.held += 1
+    }
+    const out = new Set<string>()
+    for (const [k, v] of Object.entries(acc)) if (v.n && v.held / v.n < 0.1) out.add(k)
+    return out
+  }, [res])
+
   const heat = useMemo(() => {
     const rows: any[] = []
     const monthly = res?.monthly || []
@@ -178,6 +199,8 @@ export default function RunDetail() {
         </Space>
       </div>
 
+      <VerdictCard res={res} metrics={metrics} />
+
       {!isIdx && res?.engine_rules && !res.engine_rules.limit_up_down ? (
         <div style={{
           margin: '0 0 12px', padding: '8px 12px', borderRadius: 6,
@@ -225,29 +248,7 @@ export default function RunDetail() {
         </div>
       ) : null}
 
-      {res?.credibility ? (
-        <div style={{
-          margin: '0 0 12px', padding: '10px 14px', borderRadius: 6,
-          background: res.credibility.grade === 'A' ? 'rgba(34,197,94,0.10)'
-            : res.credibility.grade === 'B' ? 'rgba(245,158,11,0.10)' : 'rgba(239,68,68,0.10)',
-          border: `1px solid ${res.credibility.grade === 'A' ? 'rgba(34,197,94,0.35)'
-            : res.credibility.grade === 'B' ? 'rgba(245,158,11,0.35)' : 'rgba(239,68,68,0.35)'}`,
-          fontSize: 12,
-        }}>
-          <b style={{ fontSize: 13 }}>可信度 {res.credibility.grade}</b>
-          <span style={{ color: '#93a3c2', marginLeft: 8 }}>{res.credibility.headline}</span>
-          <div style={{ marginTop: 6, color: '#93a3c2', lineHeight: 1.9 }}>
-            {(res.credibility.checks || []).map((c: any, i: number) => (
-              <div key={i}>
-                <span style={{ color: c.ok ? '#22c55e' : (c.level === 'high' ? '#f87171' : '#f59e0b') }}>
-                  {c.ok ? '✓' : '✗'}
-                </span>
-                {' '}{c.text}
-              </div>
-            ))}
-          </div>
-        </div>
-      ) : null}
+      <CredibilityCard cr={res?.credibility} />
 
       {res?.holdout?.contaminated ? (
         <div style={{
@@ -312,6 +313,10 @@ export default function RunDetail() {
           )
         })}
       </div>
+
+      <Card className="panel" title="仓位（钱有多少在市场里）" style={{ marginTop: 16 }}>
+        <PositionChart timeline={timeline} />
+      </Card>
 
       <Card className="panel" title="净值与回撤" style={{ marginTop: 16 }}>
         <Chart option={option} height={420} />
@@ -566,7 +571,7 @@ export default function RunDetail() {
           </Card>
         </Col>
         <Col xs={24} lg={14}>
-          <Card className="panel" title="月度收益热力图">
+          <Card className="panel" title="月度收益热力图" extra={<span style={{ color: '#5d6c8a', fontSize: 11.5 }}>斜纹「空」= 当月空仓，与 0.0% 收益不是一回事</span>}>
             <div style={{ overflowX: 'auto' }}>
               <table style={{ borderCollapse: 'separate', borderSpacing: 3, width: '100%', fontSize: 11.5 }}>
                 <thead>
@@ -584,9 +589,17 @@ export default function RunDetail() {
                         <td style={{ color: '#93a3c2', padding: '2px 6px' }}>{row.year}</td>
                         {Array.from({ length: 12 }, (_, i) => {
                           const v = row[`m${i + 1}`]
+                          const flat = flatMonths.has(`${row.year}-${String(i + 1).padStart(2, '0')}`)
+                          const showFlat = flat && (v === undefined || Math.abs(v) < 0.005)
                           return (
-                            <td key={i} style={{ background: colorOf(v), textAlign: 'center', padding: '3px 6px', borderRadius: 4, color: v === undefined ? '#334' : '#e2e8f0' }}>
-                              {v === undefined ? '·' : `${(v * 100).toFixed(1)}`}
+                            <td key={i} title={showFlat ? '这个月空仓（或基本没持仓）' : undefined} style={{
+                              background: showFlat
+                                ? 'repeating-linear-gradient(45deg, rgba(100,116,139,0.16), rgba(100,116,139,0.16) 4px, transparent 4px, transparent 8px)'
+                                : colorOf(v),
+                              textAlign: 'center', padding: '3px 6px', borderRadius: 4,
+                              color: showFlat ? '#5d6c8a' : (v === undefined ? '#334' : '#e2e8f0'),
+                            }}>
+                              {showFlat ? '空' : (v === undefined ? '·' : `${(v * 100).toFixed(1)}`)}
                             </td>
                           )
                         })}
