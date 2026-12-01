@@ -360,6 +360,9 @@ export default function RunDetail() {
               <Tag color={c} style={{ fontSize: 13, padding: '2px 10px' }}>{a.verdict}</Tag>
               <span>α <b className={(a.alpha_annual || 0) >= 0 ? 'pos' : 'neg'}>{fmtPct(a.alpha_annual)}</b>/年</span>
               <span style={{ color: '#93a3c2' }}>t = {fmtNum(a.alpha_t)}</span>
+              {a.alpha_mde ? (
+                <span style={{ color: '#64748b' }}>检出下限 {fmtPct(a.alpha_mde)}/年</span>
+              ) : null}
               <span style={{ color: '#93a3c2' }}>{a.months} 个月（{a.start} ~ {a.end}）</span>
               <span style={{ color: '#93a3c2' }}>R² {fmtNum(a.r2, 2)}</span>
             </div>
@@ -378,6 +381,15 @@ export default function RunDetail() {
                 <span style={{ color: '#93a3c2' }}>（t = {fmtNum(a.alpha_excess_t)}，
                   {a.alpha_excess_months} 个月）</span>
                 <Tag style={{ marginLeft: 8 }}>{a.verdict_vs_ew}</Tag>
+                {a.alpha_excess_mde ? (
+                  <div style={{ marginTop: 4, fontSize: 12, color: '#64748b' }}>
+                    {Math.abs(a.alpha_excess_annual || 0) < a.alpha_excess_mde
+                      ? `这个样本量只能可靠检出 ±${fmtPct(a.alpha_excess_mde)}/年，`
+                        + `观测到的 ${fmtPct(a.alpha_excess_annual)} 落在噪声范围内——`
+                        + `“不显著”是测不出来，不等于没有。`
+                      : `检出下限 ±${fmtPct(a.alpha_excess_mde)}/年，观测值已越过这条线。`}
+                  </div>
+                ) : null}
               </div>
             ) : null}
             <div style={{ marginTop: 10, fontSize: 13, color: '#93a3c2', lineHeight: 1.8 }}>

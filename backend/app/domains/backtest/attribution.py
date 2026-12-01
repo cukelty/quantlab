@@ -331,6 +331,12 @@ def regress(strategy_returns: pd.Series, factors: pd.DataFrame | None = None,
                     "alpha_excess_t": round(t2, 2),
                     "alpha_excess_months": int(core2["n"]),
                     "alpha_excess_r2": round(float(core2["r2"]), 3),
+                    "alpha_excess_monthly": round(a2, 5),
+                    # 检测能力：这个样本量能可靠检出多大的 α？
+                    # MDE = t 取 2 时的 α，年化方式与 alpha_excess_annual 一致（几何），
+                    # 否则两个数摆在一起会因为口径不同而看起来对不上。
+                    # 观测到的 α 达不到 MDE 时，说"不显著"其实是在说"测不出来"。
+                    "alpha_excess_mde": round((1 + float(core2["se"][0]) * 2) ** 12 - 1, 4),
                     "verdict_vs_ew": ("同池超额里仍有 alpha" if abs(t2) >= 2.0
                                       else "同池超额也分不清"),
                 }
@@ -347,6 +353,9 @@ def regress(strategy_returns: pd.Series, factors: pd.DataFrame | None = None,
         "alpha_monthly": round(alpha_m, 5),
         "alpha_annual": round((1 + alpha_m) ** 12 - 1, 4),
         "alpha_t": round(alpha_t, 2),
+        # 检测能力：t=2 对应的最小可检出效应，年化口径与 alpha_annual 一致（几何）。
+        # 观测到的 |α| 小于 MDE 时，"不显著"不代表"没有"，只代表"测不出来"。
+        "alpha_mde": round((1 + float(se[0]) * 2) ** 12 - 1, 4),
         "betas": betas,
         "t_stats": tvals,
         "r2": round(float(r2), 3),

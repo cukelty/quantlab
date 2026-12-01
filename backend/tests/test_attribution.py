@@ -186,3 +186,36 @@ def test_relative_alpha_absent_without_bench():
     r = pd.Series(rng.normal(0.01, 0.04, n), index=idx.to_period("M"))
     res = at.regress(r, f)
     assert "alpha_excess_annual" not in res
+
+
+def test_mde_matches_two_standard_errors():
+    # 检出下限必须能从已有的 α 和 t 反推出来：se = α/t，MDE = 2·se·12。
+    # 这条守住"卡片上的检出下限不是另算一套数"。
+    rng = np.random.default_rng(21)
+    n = 72
+    idx = pd.date_range("2019-01-31", periods=n, freq="ME").to_period("M")
+    f = pd.DataFrame({"date": idx.to_timestamp("M"), "mkt": rng.normal(0.01, 0.04, n),
+                      "smb": rng.normal(0, 0.02, n), "hml": rng.normal(0, 0.02, n),
+                      "mom": rng.normal(0, 0.02, n)})
+    r = pd.Series(rng.normal(0.012, 0.05, n), index=idx)
+    res = at.regress(r, f)
+    se_m = res["alpha_monthly"] / res["alpha_t"]
+    assert res["alpha_mde"] == pytest.approx((1 + se_m * 2) ** 12 - 1, rel=1e-3)
+
+
+def test_excess_mde_present_and_positive():
+    # 相对 α 的检出下限必须一并产出，否则卡片上只有 t 值、看不出"测不出来"。
+    rng = np.random.default_rng(22)
+    n = 60
+    idx = pd.date_range("2020-01-31", periods=n, freq="ME").to_period("M")
+    f = pd.DataFrame({"date": idx.to_timestamp("M"), "mkt": rng.normal(0.01, 0.04, n),
+                      "smb": rng.normal(0, 0.02, n), "hml": rng.normal(0, 0.02, n),
+                      "mom": rng.normal(0, 0.02, n)})
+    bench = pd.Series(rng.normal(0.005, 0.01, n), index=idx)
+    r = pd.Series((bench.to_numpy() + rng.normal(0.002, 0.03, n)), index=idx)
+    res = at.regress(r, f, bench_returns=bench)
+    assert "alpha_excess_mde" in res
+    assert res["alpha_excess_mde"] > 0
+    # 观测值落在检出下限之内时，只是"测不出来"，不能读成"没有"
+    se_m = res["alpha_excess_monthly"] / res["alpha_excess_t"]
+    assert res["alpha_excess_mde"] == pytest.approx((1 + se_m * 2) ** 12 - 1, rel=1e-3)
