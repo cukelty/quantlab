@@ -435,6 +435,143 @@ def run_backtest_task(ctx: TaskContext, payload: dict) -> dict:
 runner.register("backtest.run", run_backtest_task)
 
 
+def run_index_task(ctx: TaskContext, payload: dict) -> dict:
+    """单指数回测：仓位 × 指数日收益，不撮合。
+
+    和 `run_backtest_task` 刻意分成两条路径：个股引擎要做整手/最小金额/涨跌停/停牌，
+    指数没有这些概念；硬塞进同一个函数，会在每一步都写 `if index` 分支。
+    """
+    from app.domains.backtest import index_engine
+
+    sid = payload["strategy_id"]
+    code = (payload.get("index") or "").strip().lstrip(".")
+    if not code:
+        raise ValueError("必须指定指数代码（如 000300 / NDX）")
+    params = payload.get("params") or {}
+    start = payload.get("start") or "2015-01-01"
+    end = payload.get("end") or date.today().isoformat()
+    cost_rate = float(payload.get("cost_rate") or index_engine.DEFAULT_COST_RATE)
+    cost = CostConfig(**{**CostConfig.from_settings().to_dict(), **(payload.get("cost") or {})})
+
+    ctx.report(5, "校验参数 ...")
+    meta = strategy_service.get_strategy(sid)
+    supports = meta.get("supports") or ["panel"]
+    if "index" not in supports:
+        raise ValueError(
+            f"策略「{meta.get('name') or sid}」只支持股票池选股，不能用于单指数回测。"
+            f"请选择 supports 含 index 的策略。")
+    params = {**strategy_service.defaults_from_schema(meta.get("params_schema") or {}), **params}
+    errors = strategy_service.validate_params(meta.get("params_schema") or {}, params).get("errors", [])
+    if errors:
+        raise ValueError("参数校验失败: " + "; ".join(errors))
+
+    version = meta.get("version", "untracked")
+    universe = f"idx:{code}"
+    cost_payload = {**cost.to_dict(), "cost_rate": cost_rate}
+    run_id = compute_run_id(sid, version, params, universe, start, end,
+                            cost_payload, f"index:{code}", "index")
+
+    with get_db() as db:
+        row = db.execute("SELECT * FROM runs WHERE id=? AND status='success'", (run_id,)).fetchone()
+    if row and row["result_path"] and (settings.run_dir / row["result_path"]).exists():
+        ctx.report(100, "命中相同配置的历史回测，直接复用")
+        try:
+            cached = json.loads(row["metrics"] or "{}")
+        except json.JSONDecodeError:
+            cached = {}
+        return {"run_id": run_id, "reused": True, "metrics": cached}
+
+    ctx.report(20, "加载指数日线 ...")
+    prepared = index_engine.load_index_panel(code, start, end, params)
+
+    with get_db() as db:
+        db.execute(
+            """INSERT INTO runs(id,strategy_id,strategy_version,engine_version,params,universe,
+                 start_date,end_date,cost_config,data_snapshot,status,created_at,user_id,purpose)
+               VALUES(?,?,?,?,?,?,?,?,?,?,?,?,?,?)
+               ON CONFLICT(id) DO UPDATE SET status='running', created_at=excluded.created_at""",
+            (run_id, sid, version, ENGINE_VERSION, json.dumps(params, ensure_ascii=False),
+             universe, start, end, json.dumps(cost_payload), data_snapshot_id(), "running", _now(),
+             auth.current_user_id() or "local", payload.get("purpose") or "manual"),
+        )
+
+    try:
+        ctx.report(40, "策略计算目标仓位 ...")
+        # 走和个股一样的隔离：策略是用户代码，不能因为标的是一个指数就免检
+        weights = _generate(prepared["panel"], [code], sid, params, ctx)
+    except TaskCancelled:
+        _abort_run(run_id)
+        raise
+
+    ctx.report(65, "按目标仓位模拟净值 ...")
+    try:
+        result = index_engine.run_index_backtest(
+            code, params, start, end, weights=weights, prepared=prepared,
+            cfg=cost, cost_rate=cost_rate, should_stop=ctx.cancelled)
+    except EngineCancelled as exc:
+        _abort_run(run_id)
+        raise TaskCancelled(str(exc)) from exc
+
+    ctx.report(85, "生成报告 ...")
+    rel = f"{run_id}/result.json"
+    out_dir = settings.run_dir / run_id
+    out_dir.mkdir(parents=True, exist_ok=True)
+    payload_out = {
+        "run_id": run_id,
+        "engine_version": ENGINE_VERSION,
+        "engine": "index",
+        "mode": "index",
+        "strategy": {"id": sid, "name": meta.get("name"), "version": version},
+        "params": params,
+        "universe": universe,
+        "index": {"code": code, "name": prepared["meta"]["name"],
+                  "market": prepared["meta"].get("market"), "currency": result["currency"]},
+        "symbols": [{"symbol": code, "name": prepared["meta"]["name"]}],
+        "start": start, "end": end,
+        "cost": cost_payload,
+        "benchmark": f"index:{code}",
+        "benchmark_is_index": True,
+        # 单指数没有"成分股缺了几只"的问题，但要显式说明，不能让读者以为漏算了
+        "data_bias": {"missing": 0, "quality": {}, "delisted_after_start": 0,
+                      "note": "单指数回测，无成分股缺口/幸存者偏差问题；数据是价格指数，不含分红"},
+        "holdout": holdout_info(start, end),
+        "engine_rules": {"limit_up_down": False, "lot_size": False, "suspension": False,
+                         "st_limit": False, "index_mode": True,
+                         "note": "指数净值模拟：按目标仓位×指数日收益，不撮合"},
+        "data_snapshot": data_snapshot_id(),
+        "metrics": result["metrics"],
+        "timeline": result["timeline"],
+        "yearly": result["yearly"],
+        "monthly": result["monthly"],
+        "trades": result["trades"],
+        "positions": result["positions"],
+        "stats": result["stats"],
+    }
+    from app.domains.backtest.credibility import credibility
+
+    payload_out["credibility"] = credibility(result["metrics"], payload_out)
+    (out_dir / "result.json").write_text(json.dumps(payload_out, ensure_ascii=False), encoding="utf-8")
+    with get_db() as db:
+        db.execute(
+            "UPDATE runs SET status='success', metrics=?, result_path=?, finished_at=? WHERE id=?",
+            (json.dumps(result["metrics"], ensure_ascii=False), rel, _now(), run_id),
+        )
+    return {"run_id": run_id, "metrics": result["metrics"], "reused": False}
+
+
+runner.register("backtest.index", run_index_task)
+
+
+def submit_index(strategy_id: str, index_code: str, params: dict, start: str, end: str,
+                 cost_rate: float | None = None, cost: dict | None = None) -> str:
+    return runner.submit(
+        "backtest.index",
+        {"strategy_id": strategy_id, "index": index_code, "params": params,
+         "start": start, "end": end, "cost": cost or {}, "cost_rate": cost_rate},
+        message="等待执行",
+    )
+
+
 def submit(strategy_id: str, params: dict, universe: str, start: str, end: str,
            cost: dict | None = None, benchmark: str = "ew_bh",
            engine: str = "auto") -> str:
@@ -644,6 +781,20 @@ def scale_cost(base: dict | None, mult: float) -> dict:
     return out
 
 
+def _index_rerun(d: dict, cost_rate: float) -> dict:
+    """同一组参数、换一个单边费率重跑指数回测。"""
+    code = str(d.get("universe") or "").split(":", 1)[-1]
+    base = d.get("cost_config") or {}
+    payload = {
+        "strategy_id": d["strategy_id"], "params": d.get("params") or {},
+        "index": code, "start": d["start_date"], "end": d["end_date"],
+        "cost_rate": cost_rate, "cost": {"initial_cash": base.get("initial_cash")},
+        "purpose": "cost_sensitivity",
+    }
+    return run_index_task(
+        TaskContext(task_id=f"idx-cost-{d['id']}-{cost_rate}", payload={}), payload)
+
+
 def cost_sensitivity(run_id: str, multiples: tuple[float, ...] = (1, 2, 3, 5)) -> dict:
     """同一次回测在 1×/2×/3×/5× 成本下重跑，回答"成本翻倍策略还活着吗"。
 
@@ -659,18 +810,26 @@ def cost_sensitivity(run_id: str, multiples: tuple[float, ...] = (1, 2, 3, 5)) -
     years = max(((date.fromisoformat(d["end_date"]) - date.fromisoformat(d["start_date"])).days
                  / 365.0), 1e-9)
 
+    engine = (d.get("result") or {}).get("engine")
+    is_index = engine == "index"
+    base_rate = float(base_cost.get("cost_rate") or 0.0008)
+
     rows = []
     for mult in multiples:
         try:
-            res = run_backtest_task(
-                TaskContext(task_id=f"cost-{run_id}-{mult}", payload={}),
-                {"strategy_id": d["strategy_id"], "params": d.get("params") or {},
-                 "universe": d.get("universe"), "start": d["start_date"], "end": d["end_date"],
-                 "cost": scale_cost(base_cost, mult), "benchmark": bench,
-                 "purpose": "cost_sensitivity",
-                 # 成本结论要看同一口径：原结果用哪个引擎，这里就用哪个
-                 "engine": (d.get("result") or {}).get("engine") or "auto"},
-            )
+            if is_index:
+                # 指数模式没有佣金/印花税/滑点三个旋钮，只有一个单边费率
+                res = _index_rerun(d, base_rate * mult)
+            else:
+                res = run_backtest_task(
+                    TaskContext(task_id=f"cost-{run_id}-{mult}", payload={}),
+                    {"strategy_id": d["strategy_id"], "params": d.get("params") or {},
+                     "universe": d.get("universe"), "start": d["start_date"], "end": d["end_date"],
+                     "cost": scale_cost(base_cost, mult), "benchmark": bench,
+                     "purpose": "cost_sensitivity",
+                     # 成本结论要看同一口径：原结果用哪个引擎，这里就用哪个
+                     "engine": engine or "auto"},
+                )
             m = res.get("metrics") or {}
             fees = float(m.get("total_fees") or 0.0)
             rows.append({
@@ -715,10 +874,12 @@ def cost_sensitivity(run_id: str, multiples: tuple[float, ...] = (1, 2, 3, 5)) -
     else:
         verdict = f"{ok[-1]['cost_multiple']:g}× 成本下超额仍为正，费用不是主要风险"
 
+    note = ("成本倍数同时缩放单边换仓费率；指数模式没有佣金/印花税/滑点这几项，"
+            "只有一条 |Δ仓位| × 净值 的换仓费" if is_index else
+            "成本倍数同时缩放佣金率、印花税、过户费、滑点和冲击成本；最低佣金 5 元不缩放")
     return {"rows": rows, "breakeven_multiple": breakeven,
             "excess_at_base": base_ex, "excess_at_max": last_ex,
-            "verdict": verdict,
-            "note": "成本倍数同时缩放佣金率、印花税、过户费、滑点和冲击成本；最低佣金 5 元不缩放"}
+            "verdict": verdict, "note": note}
 
 # --------------------------------------------------------------------------
 # Walk-forward / 样本内外
@@ -836,6 +997,13 @@ def capacity_analysis(run_id: str, multiples: tuple[float, ...] = (1, 5, 20, 50)
     base_cost = d.get("cost_config") or {}
     bench = (d.get("result") or {}).get("benchmark", "ew_bh")
     base_cash = float(base_cost.get("initial_cash") or settings.initial_cash)
+
+    if (d.get("result") or {}).get("engine") == "index":
+        # 指数模式按比例算净值，资金规模不改变任何结果——这里没有成交量约束可撞。
+        return {"rows": [], "base_capital": base_cash, "return_decay_largest_vs_base": None,
+                "applicable": False,
+                "reason": "指数净值模拟不撮合、没有成交量上限，缩放资金规模不会改变任何结果。"
+                          "这条只对个股撮合引擎有意义。"}
 
     rows = []
     for mult in multiples:

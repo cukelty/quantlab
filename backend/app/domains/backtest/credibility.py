@@ -22,6 +22,9 @@ def credibility(metrics: dict | None, result: dict | None = None,
     metrics = metrics or {}
     result = result or {}
     checks: list[dict] = []
+    # 指数模式走另一套判据：没有选股、没有撮合、没有"同池等权"。
+    # 拿个股那套检查项硬套，会让评级替一件根本没发生的事背书。
+    is_index = (metrics.get("engine") == "index") or (result.get("engine") == "index")
 
     # ---- 样本长度 ----
     periods = int(metrics.get("periods") or 0)
@@ -29,49 +32,70 @@ def credibility(metrics: dict | None, result: dict | None = None,
                          f"样本 {periods} 个交易日" + ("" if periods >= 250 else "（少于一年，结论不稳）")))
 
     # ---- 数据完整性 ----
-    bias = result.get("data_bias") or {}
-    missing = int(bias.get("missing") or 0)
-    blocked = int((bias.get("quality") or {}).get("blocked_n") or 0)
-    delisted_gap = int(bias.get("delisted_after_start") or 0)
-    n_syms = len(result.get("symbols") or []) or int(metrics.get("trade_count") or 0) or 1
-    gap = missing + blocked
-    # 排除几只不算硬伤，排除一大片才是：比例超过 5% 才降级为硬伤
-    checks.append(_check(gap == 0, "high" if gap / max(n_syms, 1) > 0.05 else "mid",
-                         "数据完整" if gap == 0 else
-                         f"缺 {missing} 只、体检排除 {blocked} 只（占池子 {gap / max(n_syms, 1):.1%}，结果偏乐观）"))
-    if delisted_gap:
-        checks.append(_check(False, "high",
-                             f"{delisted_gap} 只在区间内退市的标的没有行情（幸存者偏差）"))
+    if is_index:
+        # 指数没有"池子里缺了几只"的问题，只有"这条序列断没断"
+        checks.append(_check(True, "low", f"指数日线 {periods} 个交易日，单条序列，无成分股口径问题"))
+    else:
+        bias = result.get("data_bias") or {}
+        missing = int(bias.get("missing") or 0)
+        blocked = int((bias.get("quality") or {}).get("blocked_n") or 0)
+        delisted_gap = int(bias.get("delisted_after_start") or 0)
+        n_syms = len(result.get("symbols") or []) or int(metrics.get("trade_count") or 0) or 1
+        gap = missing + blocked
+        # 排除几只不算硬伤，排除一大片才是：比例超过 5% 才降级为硬伤
+        checks.append(_check(gap == 0, "high" if gap / max(n_syms, 1) > 0.05 else "mid",
+                             "数据完整" if gap == 0 else
+                             f"缺 {missing} 只、体检排除 {blocked} 只（占池子 {gap / max(n_syms, 1):.1%}，结果偏乐观）"))
+        if delisted_gap:
+            checks.append(_check(False, "high",
+                                 f"{delisted_gap} 只在区间内退市的标的没有行情（幸存者偏差）"))
 
     # ---- 基准 ----
-    cov = metrics.get("benchmark_coverage")
-    if cov is not None:
-        checks.append(_check(float(cov) >= 0.95, "high" if float(cov) < 0.9 else "mid",
-                             f"基准覆盖 {float(cov):.0%} 的交易日"))
-    mode = metrics.get("benchmark_mode") or result.get("benchmark") or ""
-    if mode:                                  # 不知道基准是什么就不判，别凭空扣分
-        checks.append(_check(str(mode).startswith("index:"),
-                             "low" if str(mode).startswith("index:") else "high",
-                             "基准是真指数" if str(mode).startswith("index:") else
-                             f"基准是自建等权（{mode}），不能说跑赢大盘"))
+    if is_index:
+        checks.append(_check(True, "low",
+                             "基准 = 同一指数的买入持有，不存在市值加权/等权的口径差"))
+    else:
+        cov = metrics.get("benchmark_coverage")
+        if cov is not None:
+            checks.append(_check(float(cov) >= 0.95, "high" if float(cov) < 0.9 else "mid",
+                                 f"基准覆盖 {float(cov):.0%} 的交易日"))
+        mode = metrics.get("benchmark_mode") or result.get("benchmark") or ""
+        if mode:                              # 不知道基准是什么就不判，别凭空扣分
+            checks.append(_check(str(mode).startswith("index:"),
+                                 "low" if str(mode).startswith("index:") else "high",
+                                 "基准是真指数" if str(mode).startswith("index:") else
+                                 f"基准是自建等权（{mode}），不能说跑赢大盘"))
 
-    # ---- 同口径超额：这才是 alpha 的判据 ----
-    # 等权组合去比市值加权指数，2019–2026 天然多出约 12pp/年（实测 docs/12）。
-    # 那个"超额"跟能力无关，唯一有意义的问题是：跑不跑得赢"同池等权买了不动"。
-    ex_ew = metrics.get("excess_cagr_vs_ew")
-    if ex_ew is not None:
-        v = float(ex_ew)
-        checks.append(_check(v > 0, "high",
-                             f"对同池等权基准超额 {v:+.2%}"
-                             + ("（同口径下的真实 alpha）" if v > 0
-                                else "（跑不赢同池等权买了不动，换手只在付费用）")))
+        # ---- 同口径超额：这才是 alpha 的判据 ----
+        # 等权组合去比市值加权指数，2019–2026 天然多出约 12pp/年（实测 docs/12）。
+        # 那个"超额"跟能力无关，唯一有意义的问题是：跑不跑得赢"同池等权买了不动"。
+        ex_ew = metrics.get("excess_cagr_vs_ew")
+        if ex_ew is not None:
+            v = float(ex_ew)
+            checks.append(_check(v > 0, "high",
+                                 f"对同池等权基准超额 {v:+.2%}"
+                                 + ("（同口径下的真实 alpha）" if v > 0
+                                    else "（跑不赢同池等权买了不动，换手只在付费用）")))
 
     # ---- 撮合口径 ----
     er = result.get("engine_rules") or {}
-    if er:
+    if is_index:
+        # 指数模式不撮合。留着"逐日撮合、含涨跌停"那句，等于给一件没发生的事背书。
+        checks.append(_check(False, "mid",
+                             "指数净值模拟：按目标仓位×指数日收益，不含撮合/流动性约束"
+                             "（指数本身没有涨跌停、停牌、整手这些概念）"))
+    elif er:
         checks.append(_check(bool(er.get("limit_up_down")), "high" if not er.get("limit_up_down") else "low",
                              "逐日撮合，含涨跌停/整手/停牌" if er.get("limit_up_down")
                              else "向量引擎，未模拟涨跌停/整手/停牌"))
+
+    # ---- 价格口径：分红 ----
+    if is_index and metrics.get("price_index_only"):
+        cur = metrics.get("currency") or "CNY"
+        checks.append(_check(False, "mid",
+                             f"价格指数，不含分红；全收益口径下策略年化会更高"
+                             f"（{cur}计价"
+                             + ("，另不含人民币汇率变动" if cur == "USD" else "") + "）"))
 
     # ---- 成交可行性 ----
     fq = metrics.get("fill_quality") or {}

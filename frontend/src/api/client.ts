@@ -93,6 +93,7 @@ export const api = {
 
   // 回测
   runBacktest: (body: any) => post('/api/backtest/run', body),
+  runIndex: (body: any) => post('/api/backtest/run-index', body),
   sweep: (body: any) => post('/api/backtest/sweep', body),
   runs: (limit = 50, strategyId?: string) =>
     get(`/api/backtest/runs?limit=${limit}${strategyId ? `&strategy_id=${strategyId}` : ''}`),
@@ -118,6 +119,8 @@ export const api = {
   snapshotUniverse: (indexCode = '000300') => post(`/api/market/universe/snapshot?index_code=${indexCode}`),
   indexList: () => get('/api/market/index/list'),
   syncIndex: (code = '000300') => post(`/api/market/index/sync?code=${code}`),
+  syncIndexMany: (codes: string[]) =>
+    post(`/api/market/index/sync-many?codes=${encodeURIComponent(codes.join(','))}`),
   fundStatus: () => get('/api/market/fundamentals/status'),
   syncFund: (y0 = 2019, y1?: number) => post(`/api/market/fundamentals/sync?start_year=${y0}${y1 ? `&end_year=${y1}` : ''}`),
   jobs: () => get('/api/system/jobs'),

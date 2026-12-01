@@ -9,6 +9,9 @@ import { api, waitTask } from '../api/client'
 import Chart from '../components/Chart'
 import StatCard from '../components/StatCard'
 
+// 用户点名要的那几个 + 美股两条，同步一次几十秒
+const DEFAULT_IDX = ['000300', '000905', '000688', 'NDX', 'INX']
+
 export default function DataCenter() {
   const [overview, setOverview] = useState<any>({ coverage: {}, datasets: [] })
   const [fund, setFund] = useState<any>({})
@@ -17,6 +20,23 @@ export default function DataCenter() {
   const [synced, setSynced] = useState<any>(null)
   const [busy, setBusy] = useState('')
   const [idx, setIdx] = useState<any[]>([])
+
+  const syncMany = async (codes: string[]) => {
+    if (!codes.length) return
+    setBusy(codes.length > 1 ? (codes.length === DEFAULT_IDX.length ? 'idxc' : 'idxall') : `idx${codes[0]}`)
+    try {
+      const rows = await api.syncIndexMany(codes)
+      const bad = rows.filter((r: any) => !r.ok)
+      const good = rows.filter((r: any) => r.ok)
+      if (good.length) {
+        message.success(good.map((r: any) => `${r.name} ${r.rows} 行`).join('，'))
+      }
+      if (bad.length) {
+        message.error(bad.map((r: any) => `${r.name || r.code}：${r.error || '失败'}`).join('；'))
+      }
+      setIdx(await api.indexList())
+    } catch (e: any) { message.error(e.message) } finally { setBusy('') }
+  }
   const [providers, setProviders] = useState<any[]>([])
   const [task, setTask] = useState<any>(null)
   const [running, setRunning] = useState(false)
@@ -26,11 +46,14 @@ export default function DataCenter() {
   const [barsLoading, setBarsLoading] = useState(false)
 
   const load = async () => {
-    const [o, p, f, au] = await Promise.all([api.marketOverview(), api.providers(), api.fundStatus(), api.auditSummary()])
+    const [o, p, f, au, il] = await Promise.all([
+      api.marketOverview(), api.providers(), api.fundStatus(), api.auditSummary(), api.indexList(),
+    ])
     setOverview(o)
     setProviders(p)
     setFund(f)
     setAudit(au)
+    setIdx(il)
   }
 
   useEffect(() => {
@@ -276,34 +299,58 @@ export default function DataCenter() {
 
       <Card
         className="panel"
-        title="指数日线（回测基准）"
+        title="指数日线"
         style={{ marginTop: 16 }}
-        extra={<span style={{ color: '#64748b', fontSize: 12 }}>有了指数，才能说"跑赢沪深300"</span>}
+        extra={<span style={{ color: '#64748b', fontSize: 12 }}>
+          单指数回测用的数据；也是股票回测里"跑赢沪深300"的那条基准
+        </span>}
       >
         <Space wrap style={{ marginBottom: 10 }}>
-          {['000300', '000905'].map((code) => (
-            <Button key={code} loading={busy === `idx${code}`} onClick={async () => {
-              setBusy(`idx${code}`)
-              try {
-                const r = await api.syncIndex(code)
-                message.success(`${r.name} ${code}：${r.rows} 行，${r.start} ~ ${r.end}`)
-                setIdx(await api.indexList())
-              } catch (e: any) { message.error(e.message) } finally { setBusy('') }
-            }}>同步 {code}</Button>
-          ))}
+          <Button type="primary" ghost loading={busy === 'idxc'} onClick={() => syncMany(DEFAULT_IDX)}>
+            同步常用 5 个
+          </Button>
+          <Button loading={busy === 'idxall'} onClick={() => syncMany(idx.map((x: any) => x.code))}>
+            全部同步
+          </Button>
+          <span style={{ color: '#64748b', fontSize: 12 }}>
+            东财接口常断，会自动重试并退回新浪源；美股走新浪，只有近十来年
+          </span>
         </Space>
         <Table
           size="small" rowKey="code" pagination={false} dataSource={idx}
-          locale={{ emptyText: '还没同步指数，先点上面按钮' }}
+          locale={{ emptyText: '列表为空' }}
           columns={[
-            { title: '代码', dataIndex: 'code' },
-            { title: '名称', dataIndex: 'name' },
-            { title: '行数', dataIndex: 'rows', width: 90 },
-            { title: '起始', dataIndex: 'start', width: 110 },
-            { title: '最新', dataIndex: 'end', width: 110 },
-            { title: '状态', dataIndex: 'rows', width: 90, render: (v: number) => v > 0 ? <Tag color="green">可用</Tag> : <Tag>缺</Tag> },
+            { title: '代码', dataIndex: 'code', width: 90, render: (v) => <span className="ql-mono">{v}</span> },
+            { title: '名称', dataIndex: 'name', width: 120 },
+            {
+              title: '市场', dataIndex: 'market', width: 70,
+              render: (m) => <Tag color={m === 'us' ? 'blue' : 'default'}>{m === 'us' ? '美股' : 'A 股'}</Tag>,
+            },
+            { title: '行数', dataIndex: 'rows', width: 80, render: (v) => v || '—' },
+            { title: '起始', dataIndex: 'start', width: 105, render: (v) => v || '—' },
+            { title: '最新', dataIndex: 'end', width: 105, render: (v) => v || '—' },
+            {
+              title: '状态', width: 80,
+              render: (_, r: any) => r.synced ? <Tag color="green">可用</Tag> : <Tag>未同步</Tag>,
+            },
+            {
+              title: '', width: 70,
+              render: (_, r: any) => (
+                <Button
+                  size="small" type="link" loading={busy === `idx${r.code}`}
+                  onClick={() => syncMany([r.code])}
+                >
+                  {r.synced ? '更新' : '同步'}
+                </Button>
+              ),
+            },
           ]}
         />
+        <div style={{ color: '#7f90b0', fontSize: 12, marginTop: 8 }}>
+          硬限制：纳指100 数据只到 2014-02、科创50 只到 2020-01（指数自身的发布日），
+          更早的区间不存在，不是没下全。这些都是<b>价格指数</b>，不含分红，所以"跑赢指数"这件事
+          天然含约 2 个百分点/年的水分。
+        </div>
       </Card>
 
       <Card

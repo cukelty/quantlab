@@ -23,6 +23,16 @@ class RunRequest(BaseModel):
     engine: str = Field("auto", description="auto | loop | vector")
 
 
+class IndexRunRequest(BaseModel):
+    strategy_id: str
+    index: str = Field(..., description="指数代码，如 000300 / 000688 / NDX")
+    params: dict = Field(default_factory=dict)
+    start: str = "2015-01-01"
+    end: str | None = None
+    cost_rate: float | None = Field(None, description="单边换仓费率，默认 0.0008")
+    cost: dict = Field(default_factory=dict)
+
+
 class SweepRequest(BaseModel):
     strategy_id: str
     params: dict = Field(default_factory=dict)
@@ -42,6 +52,22 @@ def submit(req: RunRequest):
         raise HTTPException(400, bad)
     task_id = service.submit(req.strategy_id, req.params, req.universe, req.start, end,
                              req.cost, req.benchmark, req.engine)
+    return {"task_id": task_id, "status": "queued"}
+
+
+@router.post("/run-index", summary="提交单指数回测（异步；仓位×指数收益，不撮合）")
+def submit_index(req: IndexRunRequest):
+    from app.domains.market import index_sync
+
+    code = req.index.strip().lstrip(".")
+    if not index_sync.has_index(code):
+        raise HTTPException(400, f"指数 {code} 尚未同步，请先在数据中心同步")
+    end = req.end or date.today().isoformat()
+    bad = service.validate_window(req.start, end)
+    if bad:
+        raise HTTPException(400, bad)
+    task_id = service.submit_index(req.strategy_id, code, req.params, req.start, end,
+                                   req.cost_rate, req.cost)
     return {"task_id": task_id, "status": "queued"}
 
 

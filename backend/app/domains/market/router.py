@@ -43,7 +43,7 @@ def audit_run(symbols: str | None = Query(None, description="逗号分隔；不�
     return {"task_id": service.start_audit(syms), "status": "queued"}
 
 
-@router.post("/index/sync", summary="同步指数日线（回测基准用）")
+@router.post("/index/sync", summary="同步指数日线（基准/单指数回测用）")
 def sync_index(code: str = "000300"):
     from app.domains.market import index_sync
 
@@ -53,17 +53,20 @@ def sync_index(code: str = "000300"):
         raise HTTPException(502, f"指数 {code} 拉取失败：{exc}") from exc
 
 
-@router.get("/index/list", summary="已同步的指数")
+@router.post("/index/sync-many", summary="批量同步指数（单个失败不影响其它）")
+def sync_index_many(codes: str | None = Query(None, description="逗号分隔；不传=默认 5 个")):
+    from app.domains.market import index_sync
+
+    wanted = [c.strip() for c in codes.split(",") if c.strip()] if codes else None
+    results = index_sync.sync_many(wanted)
+    return {"ok": sum(1 for r in results if r.get("ok")), "total": len(results), "items": results}
+
+
+@router.get("/index/list", summary="指数清单（含同步状态）")
 def list_index():
     from app.domains.market import index_sync
 
-    out = []
-    for code, name in index_sync.KNOWN.items():
-        s = index_sync.index_close(code, "1990-01-01", "2100-01-01")
-        out.append({"code": code, "name": name, "rows": int(len(s)),
-                    "start": s.index.min().strftime("%Y-%m-%d") if len(s) else None,
-                    "end": s.index.max().strftime("%Y-%m-%d") if len(s) else None})
-    return out
+    return index_sync.catalog()
 
 
 @router.get("/providers", summary="数据源可用性")

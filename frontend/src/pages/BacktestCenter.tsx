@@ -1,6 +1,7 @@
 import { PlayCircleOutlined, ReloadOutlined } from '@ant-design/icons'
 import {
-  Button, Card, Col, DatePicker, Form, InputNumber, Row, Select, Table, Tag, message, Progress,
+  Button, Card, Col, DatePicker, Form, InputNumber, Row, Segmented, Select, Table, Tag,
+  message, Progress,
 } from 'antd'
 import dayjs from 'dayjs'
 import { useEffect, useState } from 'react'
@@ -15,6 +16,8 @@ export default function BacktestCenter() {
   const [runs, setRuns] = useState<any[]>([])
   const [running, setRunning] = useState(false)
   const [task, setTask] = useState<any>(null)
+  const [mode, setMode] = useState<'stock' | 'index'>('stock')
+  const [idxList, setIdxList] = useState<any[]>([])
   const [form] = Form.useForm()
 
   const loadRuns = () => api.runs(50).then(setRuns).catch(() => {})
@@ -28,39 +31,80 @@ export default function BacktestCenter() {
       }
     })
     loadRuns()
+    api.indexList().then((l) => setIdxList(l.filter((x: any) => x.synced))).catch(() => {})
   }, [])
+
+  // 指数清单是异步来的，到货后把区间对到这只指数的真实数据范围
+  useEffect(() => {
+    if (!idxList.length) return
+    const meta = idxList.find((x: any) => x.code === form.getFieldValue('index'))
+    if (meta) form.setFieldsValue({ range: [dayjs(meta.start), dayjs(meta.end)] })
+  }, [idxList])
 
   const pick = async (sid: string, list = strategies) => {
     const s = list.find((x) => x.id === sid) || (await api.strategy(sid))
     setCurrent(s)
+    const isIdx = s.market === 'index'
+    const code = form.getFieldValue('index') || idxList[0]?.code
+    const meta = idxList.find((x) => x.code === code)
     form.setFieldsValue({
       universe: 'demo',
-      range: [dayjs('2019-01-01'), dayjs()],
+      index: code,
+      // 指数自己有上市日，默认区间跟着数据走，免得一提交就报"起点太早"
+      range: isIdx
+        ? [dayjs(meta?.start || '2019-01-01'), dayjs(meta?.end || dayjs())]
+        : [dayjs('2019-01-01'), dayjs()],
       benchmark: 'index:000300',
       initial_cash: 1000000,
       commission_rate: 0.00025,
       slippage_bps: 5,
-      params: defaultsOf(s.params_schema),
+      cost_rate: 0.0008,
+      // SchemaFields 的字段名是平的（name="window"），没有 params 这一层。
+      // 写成 { params: {...} } 会让表单永远显示空、提交也永远传空对象。
+      ...defaultsOf(s.params_schema),
     })
+  }
+
+  const switchMode = (m: 'stock' | 'index') => {
+    setMode(m)
+    const list = strategies.filter((s) => (m === 'index' ? s.market === 'index' : s.market !== 'index'))
+    if (list.length) {
+      form.setFieldsValue({ strategy_id: list[0].id })
+      pick(list[0].id, list)
+    } else {
+      setCurrent(null)
+      form.setFieldsValue({ strategy_id: undefined })
+    }
+  }
+
+  const onIndexChange = (code: string) => {
+    const meta = idxList.find((x) => x.code === code)
+    if (meta) form.setFieldsValue({ range: [dayjs(meta.start), dayjs(meta.end)] })
   }
 
   const submit = async () => {
     const v = await form.validateFields()
     setRunning(true)
     try {
-      const { task_id } = await api.runBacktest({
-        strategy_id: v.strategy_id,
-        params: v.params || {},
-        benchmark: v.benchmark,
-        universe: v.universe,
+      const range = {
         start: v.range[0].format('YYYY-MM-DD'),
         end: v.range[1].format('YYYY-MM-DD'),
-        cost: {
-          initial_cash: v.initial_cash,
-          commission_rate: v.commission_rate,
-          slippage_bps: v.slippage_bps,
-        },
-      })
+      }
+      // 策略参数和表单字段在同一层，挑出表单自己的字段，剩下的就是策略参数
+      const {
+        strategy_id, universe, index, benchmark, range: _r,
+        initial_cash, commission_rate, slippage_bps, cost_rate, ...params
+      } = v
+      const { task_id } = mode === 'index'
+        ? await api.runIndex({
+          strategy_id, params, index, ...range,
+          cost_rate,
+          cost: { initial_cash },
+        })
+        : await api.runBacktest({
+          strategy_id, params, benchmark, universe, ...range,
+          cost: { initial_cash, commission_rate, slippage_bps },
+        })
       const t = await waitTask(task_id, (tk) => setTask(tk))
       setTask(t)
       if (t.status === 'success') {
@@ -91,45 +135,106 @@ export default function BacktestCenter() {
         <Col xs={24} lg={8}>
           <Card className="panel" title="新建回测">
             <Form form={form} layout="vertical">
+              <Segmented
+                block
+                value={mode}
+                onChange={(v) => switchMode(v as 'stock' | 'index')}
+                options={[
+                  { label: '股票池', value: 'stock' },
+                  { label: '单指数', value: 'index' },
+                ]}
+                style={{ marginBottom: 14 }}
+              />
               <Form.Item name="strategy_id" label="策略" rules={[{ required: true }]}>
                 <Select
-                  options={strategies.map((s) => ({ value: s.id, label: `${s.name} (${s.id})` }))}
+                  options={(mode === 'index'
+                    ? strategies.filter((s) => s.market === 'index')
+                    : strategies.filter((s) => s.market !== 'index')
+                  ).map((s) => ({ value: s.id, label: `${s.name} (${s.id})` }))}
                   onChange={(v) => pick(v)}
                 />
               </Form.Item>
-              <Row gutter={12}>
-                <Col span={10}>
-                  <Form.Item name="universe" label="标的池"><Select options={[{ value: 'demo', label: '样例池' }, { value: 'hs300', label: '沪深300' }]} /></Form.Item>
-                </Col>
-                <Col span={14}>
-                  <Form.Item name="range" label="区间"><DatePicker.RangePicker style={{ width: '100%' }} /></Form.Item>
-                </Col>
-              </Row>
-              <div style={{ color: '#7f90b0', fontSize: 12, margin: '2px 0 10px' }}>策略参数</div>
-              {current && <SchemaFields schema={current.params_schema} />}
-              <div style={{ color: '#7f90b0', fontSize: 12, margin: '2px 0 10px', borderTop: '1px solid #16213a', paddingTop: 10 }}>
-                成本与资金
-              </div>
-              <Row gutter={12}>
-                <Col span={12}><Form.Item name="initial_cash" label="初始资金"><InputNum /></Form.Item></Col>
-                <Col span={12}><Form.Item name="slippage_bps" label="滑点(bps)"><InputNum max={200} /></Form.Item></Col>
-              </Row>
-              <Form.Item name="commission_rate" label="佣金率"><InputNum step={0.00005} max={0.01} /></Form.Item>
-              <Form.Item
-                name="benchmark"
-                label="基准口径"
-                tooltip="想判断「有没有跑赢大盘」就选沪深300 指数；ew_bh 只是你选的这篮子股票的等权组合，不是指数"
-              >
-                <Select
-                  options={[
-                    { value: 'index:000300', label: '沪深300 指数（真实基准）' },
-                    { value: 'index:000905', label: '中证500 指数' },
-                    { value: 'ew_bh', label: '池内等权买入持有（自建，非指数）' },
-                    { value: 'ew_daily', label: '池内等权日度再平衡' },
-                    { value: 'none', label: '不计算基准' },
-                  ]}
-                />
-              </Form.Item>
+
+              {mode === 'index' ? (
+                <>
+                  <Row gutter={12}>
+                    <Col span={11}>
+                      <Form.Item
+                        name="index" label="指数" rules={[{ required: true }]}
+                        tooltip="只列已经同步到本地的指数。不在列表里的先去数据中心同步"
+                      >
+                        <Select
+                          onChange={onIndexChange}
+                          options={idxList.map((x) => ({ value: x.code, label: `${x.name} ${x.code}` }))}
+                        />
+                      </Form.Item>
+                    </Col>
+                    <Col span={13}>
+                      <Form.Item name="range" label="区间"><DatePicker.RangePicker style={{ width: '100%' }} /></Form.Item>
+                    </Col>
+                  </Row>
+                  <div style={{ color: '#7f90b0', fontSize: 12, margin: '2px 0 10px' }}>策略参数</div>
+                  {current && <SchemaFields schema={current.params_schema} />}
+                  <div style={{ color: '#7f90b0', fontSize: 12, margin: '2px 0 10px', borderTop: '1px solid #16213a', paddingTop: 10 }}>
+                    成本与资金
+                  </div>
+                  <Row gutter={12}>
+                    <Col span={12}><Form.Item name="initial_cash" label="初始资金"><InputNum /></Form.Item></Col>
+                    <Col span={12}>
+                      <Form.Item
+                        name="cost_rate" label="单边费率"
+                        tooltip="每次换仓按 |仓位变化| × 当前净值收费。0.0008 ≈ 万八，含佣金+冲击的粗估"
+                      >
+                        <InputNum step={0.0001} max={0.01} />
+                      </Form.Item>
+                    </Col>
+                  </Row>
+                  <div style={{
+                    color: '#7f90b0', fontSize: 12, lineHeight: 1.6, marginBottom: 12,
+                    background: 'rgba(139,92,246,0.08)', border: '1px solid rgba(139,92,246,0.25)',
+                    borderRadius: 6, padding: '8px 10px',
+                  }}>
+                    指数模式<b>不撮合</b>：按目标仓位 × 指数日收益复利，T 日收盘定仓、T+1 生效。
+                    基准固定为<b>同一指数的买入持有</b>，超额就是"择时到底有没有用"。
+                  </div>
+                </>
+              ) : (
+                <>
+                  <Row gutter={12}>
+                    <Col span={10}>
+                      <Form.Item name="universe" label="标的池"><Select options={[{ value: 'demo', label: '样例池' }, { value: 'hs300', label: '沪深300' }]} /></Form.Item>
+                    </Col>
+                    <Col span={14}>
+                      <Form.Item name="range" label="区间"><DatePicker.RangePicker style={{ width: '100%' }} /></Form.Item>
+                    </Col>
+                  </Row>
+                  <div style={{ color: '#7f90b0', fontSize: 12, margin: '2px 0 10px' }}>策略参数</div>
+                  {current && <SchemaFields schema={current.params_schema} />}
+                  <div style={{ color: '#7f90b0', fontSize: 12, margin: '2px 0 10px', borderTop: '1px solid #16213a', paddingTop: 10 }}>
+                    成本与资金
+                  </div>
+                  <Row gutter={12}>
+                    <Col span={12}><Form.Item name="initial_cash" label="初始资金"><InputNum /></Form.Item></Col>
+                    <Col span={12}><Form.Item name="slippage_bps" label="滑点(bps)"><InputNum max={200} /></Form.Item></Col>
+                  </Row>
+                  <Form.Item name="commission_rate" label="佣金率"><InputNum step={0.00005} max={0.01} /></Form.Item>
+                  <Form.Item
+                    name="benchmark"
+                    label="基准口径"
+                    tooltip="想判断「有没有跑赢大盘」就选沪深300 指数；ew_bh 只是你选的这篮子股票的等权组合，不是指数"
+                  >
+                    <Select
+                      options={[
+                        { value: 'index:000300', label: '沪深300 指数（真实基准）' },
+                        { value: 'index:000905', label: '中证500 指数' },
+                        { value: 'ew_bh', label: '池内等权买入持有（自建，非指数）' },
+                        { value: 'ew_daily', label: '池内等权日度再平衡' },
+                        { value: 'none', label: '不计算基准' },
+                      ]}
+                    />
+                  </Form.Item>
+                </>
+              )}
               <Button type="primary" block icon={<PlayCircleOutlined />} loading={running} onClick={submit}>
                 {running ? '回测执行中…' : '提交回测'}
               </Button>

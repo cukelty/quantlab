@@ -19,6 +19,22 @@ const METRICS: [string, string, 'pct' | 'num' | 'int'][] = [
   ['total_fees', '累计费用', 'int'],
 ]
 
+// 指数模式没有"同池等权"这回事：基准就是这只指数自己，超额 = 跑赢买入持有的部分。
+// 换成基准的绝对水平更有用——择时策略通常靠降回撤换收益，两边都要看见。
+const METRICS_INDEX: [string, string, 'pct' | 'num' | 'int'][] = [
+  ['annual_return', '年化收益', 'pct'],
+  ['sharpe', '夏普比率', 'num'],
+  ['sortino', '索提诺', 'num'],
+  ['max_drawdown', '最大回撤', 'pct'],
+  ['calmar', 'Calmar', 'num'],
+  ['excess_cagr', '超额(对买入持有)', 'pct'],
+  ['benchmark_cagr', '基准年化', 'pct'],
+  ['benchmark_mdd', '基准最大回撤', 'pct'],
+  ['annual_turnover', '年换手(倍)', 'num'],
+  ['trade_count', '调仓次数', 'int'],
+  ['total_fees', '累计费用', 'int'],
+]
+
 export default function RunDetail() {
   const { id = '' } = useParams()
   const nav = useNavigate()
@@ -26,6 +42,7 @@ export default function RunDetail() {
   const [cost, setCost] = useState<any[] | null>(null)
   const [costVerdict, setCostVerdict] = useState<any>(null)
   const [cap, setCap] = useState<any[] | null>(null)
+  const [capNote, setCapNote] = useState<string | null>(null)
   const [busy, setBusy] = useState<string>('')
   const [shareOpen, setShareOpen] = useState(false)
   const [shares, setShares] = useState<any[]>([])
@@ -36,6 +53,9 @@ export default function RunDetail() {
 
   const res = run?.result
   const metrics = run?.metrics || {}
+  const isIdx = res?.engine === 'index'
+  const idxName = res?.index?.name || String(res?.benchmark || '').replace('index:', '')
+  const ccy = res?.index?.currency === 'USD' ? '美元' : '人民币'
   const timeline = res?.timeline || []
   // 图例必须说实话：跑的是真指数就写指数名，自建等权就别让人误以为是沪深300
   const benchLabel = res?.benchmark_is_index
@@ -126,13 +146,16 @@ export default function RunDetail() {
             <span className="ql-mono" style={{ fontSize: 13, color: '#5b6a88', marginLeft: 10 }}>{run.id}</span>
           </h2>
           <div className="page-desc" style={{ margin: 0 }}>
-            {run.start_date} ~ {run.end_date} · 标的 {res?.symbols?.length ?? 0} 只 ·
+            {run.start_date} ~ {run.end_date} ·{' '}
+            {isIdx ? `标的 ${idxName}（${ccy}计价）` : `标的 ${res?.symbols?.length ?? 0} 只`} ·
             数据快照 <span className="ql-mono">{run.data_snapshot}</span> ·
             策略版本 <Tag style={{ marginLeft: 4 }}>{run.strategy_version}</Tag>
-            {res?.engine ? (
-              <Tag color={res.engine === 'vector' ? 'gold' : 'default'} style={{ marginLeft: 6 }}>
-                {res.engine === 'vector' ? '向量化引擎（快，近似）' : '逐日引擎（慢，精确）'}
-              </Tag>
+            {res?.engine === 'index' ? (
+              <Tag color="purple" style={{ marginLeft: 6 }}>指数净值模拟（不撮合）</Tag>
+            ) : res?.engine === 'vector' ? (
+              <Tag color="gold" style={{ marginLeft: 6 }}>向量化引擎（快，近似）</Tag>
+            ) : res?.engine ? (
+              <Tag style={{ marginLeft: 6 }}>逐日引擎（慢，精确）</Tag>
             ) : null}
           </div>
         </div>
@@ -155,7 +178,7 @@ export default function RunDetail() {
         </Space>
       </div>
 
-      {res?.engine_rules && !res.engine_rules.limit_up_down ? (
+      {!isIdx && res?.engine_rules && !res.engine_rules.limit_up_down ? (
         <div style={{
           margin: '0 0 12px', padding: '8px 12px', borderRadius: 6,
           background: 'rgba(239,68,68,0.10)', border: '1px solid rgba(239,68,68,0.35)',
@@ -189,7 +212,7 @@ export default function RunDetail() {
         </div>
       ) : null}
 
-      {res?.benchmark && String(res.benchmark).startsWith('index:') && metrics.excess_cagr_vs_ew !== undefined ? (
+      {!isIdx && res?.benchmark && String(res.benchmark).startsWith('index:') && metrics.excess_cagr_vs_ew !== undefined ? (
         <div style={{
           margin: '0 0 12px', padding: '10px 12px', borderRadius: 6,
           background: 'rgba(245,158,11,0.10)', border: '1px solid rgba(245,158,11,0.35)',
@@ -249,15 +272,18 @@ export default function RunDetail() {
       {res?.data_bias?.note ? (
         <div style={{
           margin: '0 0 12px', padding: '8px 12px', borderRadius: 6,
-          background: 'rgba(245,158,11,0.10)', border: '1px solid rgba(245,158,11,0.35)',
-          color: '#f59e0b', fontSize: 12,
+          background: isIdx ? 'rgba(139,92,246,0.10)' : 'rgba(245,158,11,0.10)',
+          border: `1px solid ${isIdx ? 'rgba(139,92,246,0.30)' : 'rgba(245,158,11,0.35)'}`,
+          color: isIdx ? '#c4b5fd' : '#f59e0b', fontSize: 12,
         }}>
-          数据缺口：{res.data_bias.note}（缺 {res.data_bias.missing} 只，其中退市 {res.data_bias.missing_delisted} 只）
+          {isIdx
+            ? <>口径：{res.data_bias.note}</>
+            : <>数据缺口：{res.data_bias.note}（缺 {res.data_bias.missing} 只，其中退市 {res.data_bias.missing_delisted} 只）</>}
         </div>
       ) : null}
 
       <div className="metric-grid">
-        {METRICS.map(([k, label, kind]) => {
+        {(isIdx ? METRICS_INDEX : METRICS).map(([k, label, kind]) => {
           const v = metrics[k]
           let text = '—'
           let cls = ''
@@ -278,10 +304,20 @@ export default function RunDetail() {
       <Card className="panel" title="净值与回撤" style={{ marginTop: 16 }}>
         <Chart option={option} height={420} />
         <div style={{ color: '#64748b', fontSize: 12 }}>
-          划重点：<b>扣费后、含滑点、按次日开盘成交</b>。基准：
-          {res?.benchmark_is_index
-            ? <Tag color="blue" style={{ marginLeft: 6 }}>{String(res?.benchmark || '').replace('index:', '')} 指数</Tag>
-            : <Tag style={{ marginLeft: 6 }}>池内等权（自建，非指数）</Tag>}
+          {isIdx ? (
+            <>
+              划重点：<b>扣费后（单边 {fmtPct(Number(res?.stats?.cost_rate ?? 0))}）</b>，
+              T 日收盘定仓、T+1 生效；不撮合、不含分红。基准：
+              <Tag color="blue" style={{ marginLeft: 6 }}>{idxName} 买入持有</Tag>
+            </>
+          ) : (
+            <>
+              划重点：<b>扣费后、含滑点、按次日开盘成交</b>。基准：
+              {res?.benchmark_is_index
+                ? <Tag color="blue" style={{ marginLeft: 6 }}>{String(res?.benchmark || '').replace('index:', '')} 指数</Tag>
+                : <Tag style={{ marginLeft: 6 }}>池内等权（自建，非指数）</Tag>}
+            </>
+          )}
         </div>
       </Card>
 
@@ -357,6 +393,7 @@ export default function RunDetail() {
               try {
                 const r = await api.capacity(run.id)
                 setCap(r.rows)
+                setCapNote(r.applicable === false ? r.reason : null)
               } catch (e: any) {
                 message.error(e.message)
               } finally {
@@ -397,7 +434,9 @@ export default function RunDetail() {
             )}
           </Col>
           <Col xs={24} lg={12}>
-            {cap && (
+            {capNote ? (
+              <Alert type="info" showIcon message="容量分析不适用" description={capNote} />
+            ) : cap && (
               <Table
                 size="small"
                 rowKey="multiple"
@@ -504,12 +543,20 @@ export default function RunDetail() {
                   <Descriptions size="small" column={3} bordered items={[
                     { key: '1', label: '策略', children: res?.strategy?.id },
                     { key: '2', label: '版本', children: res?.strategy?.version },
-                    { key: '3', label: '标的池', children: run.universe },
+                    { key: '3', label: isIdx ? '标的' : '标的池',
+                      children: isIdx ? idxName : run.universe },
                     { key: '4', label: '初始资金', children: Number(run.cost_config?.initial_cash || 0).toLocaleString() },
-                    { key: '5', label: '佣金率', children: run.cost_config?.commission_rate },
-                    { key: '6', label: '印花税', children: run.cost_config?.stamp_duty_rate },
-                    { key: '7', label: '滑点', children: `${run.cost_config?.slippage_bps} bps` },
-                    { key: '8', label: '成交量上限', children: `${(run.cost_config?.max_volume_participation || 0) * 100}%` },
+                    ...(isIdx ? [
+                      // 指数模式只有一条单边费率，列佣金/印花税/滑点是编的
+                      { key: '5', label: '单边费率', children: fmtPct(Number(res?.stats?.cost_rate ?? 0)) },
+                      { key: '6', label: '合计费用', children: Number(res?.stats?.fees || 0).toLocaleString() },
+                      { key: '7', label: '计价货币', children: ccy },
+                    ] : [
+                      { key: '5', label: '佣金率', children: run.cost_config?.commission_rate },
+                      { key: '6', label: '印花税', children: run.cost_config?.stamp_duty_rate },
+                      { key: '7', label: '滑点', children: `${run.cost_config?.slippage_bps} bps` },
+                      { key: '8', label: '成交量上限', children: `${(run.cost_config?.max_volume_participation || 0) * 100}%` },
+                    ]),
                     { key: '9', label: '数据快照', children: run.data_snapshot },
                   ]} />
                   <div style={{ marginTop: 12, color: '#7f90b0', fontSize: 12 }}>策略参数</div>

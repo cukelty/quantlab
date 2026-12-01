@@ -1,0 +1,41 @@
+{
+  "id": "index_ma_timing",
+  "name": "指数均线择时",
+  "description": "单指数择时：收盘价在 N 日均线上方满仓，否则空仓。不做选股、不加杠杆，只回答一个问题——对着指数做趋势过滤，能不能比一直持有更好。",
+  "market": "index",
+  "freq": "1d",
+  "author": "system",
+  "tags": [
+    "template"
+  ],
+  "supports": [
+    "index"
+  ],
+  "params_schema": {
+    "type": "object",
+    "properties": {
+      "window": {
+        "type": "integer",
+        "title": "均线窗口（交易日）",
+        "default": 200,
+        "minimum": 5,
+        "maximum": 500
+      },
+      "rebalance": {
+        "type": "string",
+        "title": "判定频率",
+        "default": "daily",
+        "enum": [
+          "daily",
+          "weekly",
+          "monthly"
+        ]
+      }
+    },
+    "required": [
+      "window"
+    ]
+  },
+  "created_at": "2026-12-01T10:00:00",
+  "updated_at": "2026-12-01T10:00:00"
+}

@@ -81,7 +81,9 @@ export default function StrategyCenter() {
                 {(s.tags || []).map((t: string) => (
                   <Tag key={t} style={{ fontSize: 11 }}>{t}</Tag>
                 ))}
-                <Tag style={{ fontSize: 11 }}>{s.market}/{s.freq}</Tag>
+                {s.market === 'index'
+                  ? <Tag color="purple" style={{ fontSize: 11 }}>单指数</Tag>
+                  : <Tag style={{ fontSize: 11 }}>股票池/{s.freq}</Tag>}
                 <Tag color="cyan" style={{ fontSize: 11 }}>
                   {Object.keys(s.params_schema?.properties || {}).length} 个参数
                 </Tag>
