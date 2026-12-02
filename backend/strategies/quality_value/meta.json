@@ -55,5 +55,21 @@
     "roe",
     "profit_yoy"
   ],
-  "updated_at": "2026-11-30T19:16:08"
+  "updated_at": "2026-11-30T19:16:08",
+  "guide": {
+    "thesis": "买 ROE 高且利润增速快的已公布财报标的，做质量加成长双排序。",
+    "logic": "ok = roe 与 profit_yoy 均非空且 roe≥min_roe；score = roe 截面降序秩 + profit_yoy 截面降序秩；调仓日升序取前 top_n。财务面板按法定披露截止日 PIT 对齐，每格只含当天已公布数字，没财报的格子留 NaN 直接排除。",
+    "params": {
+      "top_n": "持仓只数；边界 5~100，默认 20。",
+      "min_roe": "ROE 下限（%）；调大排掉低回报公司、样本变少，调低纳入更多平庸标的；默认 8.0。",
+      "rebalance": "调仓频率；可取 weekly/monthly/quarterly，默认 monthly。"
+    },
+    "works_when": "未在 hs300 测出正向；本库质量成长维度的结论以反向证据为主（见失效）。",
+    "fails_when": "hs300 反向：ROE 多空 t=−7.66（docs/25/33）；判 negative。",
+    "risks": "高 ROE 可能已被定价甚至高估；财务数据季度更新、信号粘性强；PIT 截止日规则最多滞后 4 个月；样本外衰减，未做行业中性。",
+    "evidence": [
+      "docs/25",
+      "docs/33"
+    ]
+  }
 }

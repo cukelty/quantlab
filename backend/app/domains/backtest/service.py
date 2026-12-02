@@ -5,6 +5,8 @@ import hashlib
 import itertools
 import json
 import logging
+import os
+import re
 import shutil
 from datetime import date, datetime
 
@@ -25,6 +27,17 @@ from app.infra.db import get_db
 from app.infra.tasks import TaskCancelled, TaskContext, runner
 
 logger = logging.getLogger("quantlab.backtest")
+
+
+def _write_json_atomic(path, payload) -> None:
+    """先写临时文件再 replace：进程被 kill 也不会留下半截 JSON。
+
+    和 parquet / findings 的写法保持一致；回测结果文件动辄几 MB，
+    直接 write_text 中途失败会把"一份完整的历史结论"变成无法解析的垃圾。
+    """
+    tmp = path.with_suffix(".json.tmp")
+    tmp.write_text(json.dumps(payload, ensure_ascii=False), encoding="utf-8")
+    os.replace(tmp, path)
 
 
 def validate_window(start: str, end: str) -> str | None:
@@ -140,10 +153,17 @@ def resolve_benchmark(benchmark: str, start: str, end: str):
 
 
 def _pick_engine(requested: str | None, n_symbols: int) -> str:
-    """auto：标的多到逐日循环扛不住时自动切向量化（精度略降，速度大幅提升）。"""
-    if requested in ("loop", "vector"):
-        return requested
-    return "vector" if n_symbols >= settings.vector_engine_threshold else "loop"
+    """引擎选择：auto 一律走逐日引擎（loop）。
+
+    历史上 auto 在标的数 ≥300 时切向量引擎"提速"，但向量引擎不模拟整手/停牌/
+    涨跌停/成交量上限，印花税与冲击成本也是近似式 —— 用它给 hs300/zz500 出
+    "策略有效/无效"的结论，等于把不可成交的收益算进净值。
+    实测 loop 在 300 只 × 8 年约 1 秒，并没有慢到需要这个近似。
+
+    因此：vector 只在显式请求（engine="vector"）时使用，结果里标 approximate，
+    并明确"不可用于策略有效性判定"。
+    """
+    return "vector" if requested == "vector" else "loop"
 
 
 def _load_data(symbols: list[str], start: str, end: str,
@@ -397,8 +417,15 @@ def run_backtest_task(ctx: TaskContext, payload: dict) -> dict:
 
     version = meta.get("version", "untracked")
     engine_req = payload.get("engine") or "auto"
+    # 先把"请求的引擎"解析成"实际引擎"，再算 run id：
+    # 以前 run id 里存的是 auto，而 auto 会按标的数切到 vector —— 同一份配置
+    # 在阈值改过之后会命中"另一次撮合方式"的缓存，数字悄悄不是同一套。
+    engine_actual = _pick_engine(engine_req, 0)
     run_id = compute_run_id(sid, version, params, universe, start, end,
-                            cost.to_dict(), benchmark, engine_req)
+                            cost.to_dict(), benchmark, engine_actual)
+    # 记在 ctx 上，任务是"半路炸了"时由外层 guard 把 runs 行改成 failed，
+    # 否则列表会永远显示"正在跑"。
+    ctx.run_id = run_id
 
     with get_db() as db:
         row = db.execute("SELECT * FROM runs WHERE id=? AND status='success'", (run_id,)).fetchone()
@@ -436,7 +463,7 @@ def run_backtest_task(ctx: TaskContext, payload: dict) -> dict:
         _abort_run(run_id)
         raise
 
-    engine = _pick_engine(engine_req, len(symbols))
+    engine = engine_actual
     ctx.report(55, f"撮合 {len(symbols)} 只标的，{len(panel['open'].index)} 个交易日（{engine} 引擎）...")
     if engine == "vector":
         from app.domains.backtest.engine_vec import run_backtest_fast
@@ -483,6 +510,14 @@ def run_backtest_task(ctx: TaskContext, payload: dict) -> dict:
                          {"limit_up_down": False, "lot_size": False, "suspension": False,
                           "st_limit": False,
                           "note": "向量引擎按权重换仓，不模拟涨跌停/整手/停牌，只适合筛苗子"}),
+        # 一句话口径说明：跨结果对比时先看这一行，再看数字。
+        # auto 现在一律走 loop；带 approximate 的记录是显式选了 vector 的，
+        # 不能和逐日撮合的结果放在一张表里排名。
+        "engine_note": ("逐日逐单撮合：含涨跌停/整手/停牌/T+1/量能上限，可用于结论"
+                        if engine != "vector" else
+                        "向量近似撮合：未模拟涨跌停/整手/停牌/量能，成本为一阶近似，"
+                        "仅用于筛苗子，不得作为策略有效性结论"),
+        "engine_approximate": engine == "vector",
         "data_snapshot": data_snapshot_id(),
         "metrics": result.metrics,
         "timeline": result.timeline,
@@ -506,7 +541,7 @@ def run_backtest_task(ctx: TaskContext, payload: dict) -> dict:
     from app.domains.backtest.credibility import credibility
 
     payload_out["credibility"] = credibility(result.metrics, payload_out)
-    (out_dir / "result.json").write_text(json.dumps(payload_out, ensure_ascii=False), encoding="utf-8")
+    _write_json_atomic(out_dir / "result.json", payload_out)
     with get_db() as db:
         db.execute(
             "UPDATE runs SET status='success', metrics=?, result_path=?, finished_at=? WHERE id=?",
@@ -515,7 +550,31 @@ def run_backtest_task(ctx: TaskContext, payload: dict) -> dict:
     return {"run_id": run_id, "metrics": result.metrics, "reused": False}
 
 
-runner.register("backtest.run", run_backtest_task)
+def _recover_run_on_failure(fn):
+    """任务异常收尾：把 runs 行从 running 改成 failed。
+
+    `TaskCancelled` 有 `_abort_run` 专门处理（删记录+清目录）；其余异常
+    （数据缺失、引擎报错）以前只把 tasks 行标 failed，runs 行停在 running，
+    列表里那条记录永远"正在跑"、也永远不会被复用/清理。
+    """
+
+    def wrapper(ctx, payload):
+        try:
+            return fn(ctx, payload)
+        except Exception:
+            rid = getattr(ctx, "run_id", None)
+            if rid:
+                with get_db() as db:
+                    db.execute(
+                        "UPDATE runs SET status='failed', finished_at=? WHERE id=? AND status='running'",
+                        (_now(), rid),
+                    )
+            raise
+
+    return wrapper
+
+
+runner.register("backtest.run", _recover_run_on_failure(run_backtest_task))
 
 
 def run_index_task(ctx: TaskContext, payload: dict) -> dict:
@@ -739,13 +798,19 @@ def run_sweep_task(ctx: TaskContext, payload: dict) -> dict:
     best = max(ok_rows, key=lambda r: r["sharpe"]) if ok_rows else None
     sig = None
     if best:
+        # 形状统计量必须取"被评判的那一条"（best），不能取遍历顺序的第一行：
+        # DSR 的偏度/峰度/样本长度是收益分布的函数，张冠李戴会让 p 值不可解释。
         sig = deflated_sharpe(
             float(best["sharpe"]), n_trials=n_trials,
-            periods=int(ok_rows[0].get("periods") or 0),
-            skew=float(ok_rows[0].get("daily_skew") or 0.0),
-            kurt_excess=float(ok_rows[0].get("daily_kurt_excess") or 0.0),
+            periods=int(best.get("periods") or 0),
+            skew=float(best.get("daily_skew") or 0.0),
+            kurt_excess=float(best.get("daily_kurt_excess") or 0.0),
             trial_sharpe_std_ann=spread,
         )
+        # n_trials 的口径必须写在结果里：本次只扫了这几十组，历史尝试不在其中。
+        # 不写清楚，读者会把 "DSR 0.9" 当成"算上所有尝试仍然显著"。
+        if isinstance(sig, dict):
+            sig["n_trials_scope"] = "本次扫描的成功组合数，不含历史/其它策略的尝试"
     from app.domains.backtest.credibility import credibility as _cred
 
     bench_mode = payload.get("benchmark") or "ew_bh"
@@ -843,6 +908,13 @@ def list_runs(limit: int = 50, strategy_id: str | None = None,
         meta = d.get("metrics") or {}
         if isinstance(meta, dict) and meta:
             d["credibility"] = credibility(meta, {"holdout": holdout_info(d.get("start_date") or "", d.get("end_date") or "")})
+            # 列表也要能看出"这条是不是近似撮合"：engine 记在 metrics 里，
+            # 结果文件按需读，列表不读盘。
+            d["engine"] = meta.get("engine") or "loop"
+            d["engine_approximate"] = d["engine"] == "vector"
+            d["engine_note"] = ("向量近似撮合：未模拟涨跌停/整手/停牌/量能，仅用于筛苗子，不得作为结论"
+                                if d["engine"] == "vector" else
+                                "逐日逐单撮合：含涨跌停/整手/停牌/T+1/量能上限")
     return out
 
 
@@ -888,7 +960,14 @@ def get_run(run_id: str, enforce: bool = True) -> dict | None:
                 pass
     path = settings.run_dir / (d.get("result_path") or "")
     if d.get("result_path") and path.exists():
-        d["result"] = json.loads(path.read_text(encoding="utf-8"))
+        # 结果文件是"可降级"的：磁盘满、进程被 kill、手改坏都会留下半截 JSON。
+        # 一个坏文件不该让详情接口 500、也不该让整个列表翻不开。
+        try:
+            d["result"] = json.loads(path.read_text(encoding="utf-8"))
+        except (json.JSONDecodeError, OSError):
+            d["result"] = None
+            d["result_corrupt"] = True
+            logger.warning("run %s 的 result.json 无法解析，已降级返回", run_id)
     d["applicability"] = _applicability(d.get("strategy_id"), d.get("universe"))
     return d
 
@@ -1207,11 +1286,17 @@ def recompute_attribution(run_id: str) -> dict:
 
     历史 run 是在归因模块存在之前跑的，result.json 里没有 attribution 段。
     不重跑回测（那要几分钟且会改数字），只读 timeline 重算归因，然后原地补写。
+
+    run_id 来自 URL，必须当"不可信输入"处理：先过字符白名单，再断言解析后的
+    路径仍在 runs 目录内 —— 否则 `../../x` 这种 id 会读写到别处去。
     """
     from app.domains.backtest.attribution import attribution_block
 
-    path = settings.data_dir / "runs" / run_id / "result.json"
-    if not path.exists():
+    if not re.fullmatch(r"[0-9a-f]{6,32}", run_id or ""):
+        raise RuntimeError(f"run {run_id} 的结果文件不存在")
+    root = (settings.data_dir / "runs").resolve()
+    path = (root / run_id / "result.json").resolve()
+    if not path.is_relative_to(root) or not path.exists():
         raise RuntimeError(f"run {run_id} 的结果文件不存在")
     payload = json.loads(path.read_text(encoding="utf-8"))
     is_index = payload.get("engine") == "index" or str(payload.get("benchmark", "")).startswith("index:") and payload.get("strategy", {}).get("id", "").startswith("index")
@@ -1226,5 +1311,5 @@ def recompute_attribution(run_id: str) -> dict:
     from app.domains.backtest.credibility import credibility as _cred
 
     payload["credibility"] = _cred(payload.get("metrics") or {}, payload)
-    path.write_text(json.dumps(payload, ensure_ascii=False), encoding="utf-8")
+    _write_json_atomic(path, payload)
     return payload["attribution"]

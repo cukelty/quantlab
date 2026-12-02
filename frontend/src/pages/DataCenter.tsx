@@ -4,10 +4,11 @@ import {
   Space, Table, Tag, message,
 } from 'antd'
 import dayjs from 'dayjs'
-import { useEffect, useState } from 'react'
-import { api, waitTask } from '../api/client'
+import { useEffect, useRef, useState } from 'react'
+import { api, isAbortError, waitTask } from '../api/client'
 import Chart from '../components/Chart'
 import StatCard from '../components/StatCard'
+import { UNIVERSE_OPTIONS, DEFAULT_UNIVERSE } from '../components/UniverseSelect'
 
 // 用户点名要的那几个 + 美股两条，同步一次几十秒
 const DEFAULT_IDX = ['000300', '000905', '000688', 'NDX', 'INX']
@@ -45,6 +46,15 @@ export default function DataCenter() {
   const [bars, setBars] = useState<any[]>([])
   const [barsLoading, setBarsLoading] = useState(false)
 
+  // 轮询定时器与在跑请求：卸载时统一 abort / clear，不残留游离回调。
+  const timersRef = useRef<number[]>([])
+  const taskCtrlRef = useRef<AbortController | null>(null)
+  const barsSeqRef = useRef(0)
+  useEffect(() => () => {
+    timersRef.current.forEach((t) => clearInterval(t))
+    taskCtrlRef.current?.abort()
+  }, [])
+
   const load = async () => {
     const [o, p, f, au, il, st] = await Promise.all([
       api.marketOverview(), api.providers(), api.fundStatus(), api.auditSummary(),
@@ -64,6 +74,8 @@ export default function DataCenter() {
 
   const startUpdate = async () => {
     const v = await form.validateFields()
+    const ctrl = new AbortController()
+    taskCtrlRef.current = ctrl
     setRunning(true)
     try {
       const { task_id } = await api.updateData({
@@ -72,7 +84,7 @@ export default function DataCenter() {
         start: v.start.format('YYYY-MM-DD'),
         sample_size: v.size,
       })
-      const t = await waitTask(task_id, (tk) => setTask(tk))
+      const t = await waitTask(task_id, { signal: ctrl.signal, onProgress: (tk) => setTask(tk) })
       setTask(t)
       if (t.status === 'success') {
         const r = t.result || {}
@@ -82,20 +94,24 @@ export default function DataCenter() {
         message.error(`更新失败：${(t.error || '').split('\n')[0].slice(0, 160)}`)
       }
       await load()
-    } catch (e: any) {
-      message.error(e.message)
+    } catch (e: unknown) {
+      if (!isAbortError(e)) message.error(e instanceof Error ? e.message : String(e))
     } finally {
       setRunning(false)
     }
   }
 
   const openBars = async (symbol: string) => {
+    const seq = ++barsSeqRef.current
     setDrawer({ open: true, symbol })
     setBarsLoading(true)
     try {
-      setBars(await api.bars(symbol))
+      const rows = await api.bars(symbol)
+      if (seq === barsSeqRef.current) setBars(rows)
+    } catch (e: unknown) {
+      if (!isAbortError(e)) message.error(e instanceof Error ? e.message : String(e))
     } finally {
-      setBarsLoading(false)
+      if (seq === barsSeqRef.current) setBarsLoading(false)
     }
   }
 
@@ -168,14 +184,9 @@ export default function DataCenter() {
       <Row gutter={[16, 16]} style={{ marginTop: 16 }}>
         <Col xs={24} lg={9}>
           <Card className="panel" title="更新行情数据">
-            <Form form={form} layout="vertical" initialValues={{ universe: 'demo', provider: 'akshare', start: dayjs('2019-01-01'), size: 30 }}>
+            <Form form={form} layout="vertical" initialValues={{ universe: DEFAULT_UNIVERSE, provider: 'akshare', start: dayjs('2019-01-01'), size: 30 }}>
               <Form.Item name="universe" label="标的池">
-                <Select options={[
-                  { value: 'demo', label: '内置样例池（30 只龙头）' },
-                  { value: 'hs300', label: '沪深 300 成分（300 只）' },
-                  { value: 'zz500', label: '中证 500 成分（500 只）' },
-                  { value: 'all', label: '全市场在市（约 5500 只，慎用）' },
-                ]} />
+                <Select options={UNIVERSE_OPTIONS} />
               </Form.Item>
               <Form.Item name="provider" label="数据源" tooltip="auto 会依次尝试可用源，都不可用时降级为合成数据">
                 <Select options={providers.map((p) => ({
@@ -370,12 +381,12 @@ export default function DataCenter() {
               const r = await api.syncFund(2019)
               message.success(`已排队：${r.task_id}，跑完这里会自动刷新`)
               let n = 0
-              const timer = setInterval(async () => {
+              const timer = window.setInterval(async () => {
                 n += 1
-                const st = await api.fundStatus()
-                setFund(st)
-                if (n >= 40) { clearInterval(timer); setBusy('') }
+                try { setFund(await api.fundStatus()) } catch { /* 下一轮再试 */ }
+                if (n >= 40) { window.clearInterval(timer); setBusy('') }
               }, 5000)
+              timersRef.current.push(timer)
             } catch (e: any) { message.error(e.message); setBusy('') }
           }}>同步 2019 至今</Button>
           <span style={{ color: '#5d6c8a', fontSize: 12 }}>
@@ -410,11 +421,12 @@ export default function DataCenter() {
               const r = await api.auditRun()
               message.success(`体检已排队：${r.task_id}`)
               let n = 0
-              const timer = setInterval(async () => {
+              const timer = window.setInterval(async () => {
                 n += 1
-                setAudit(await api.auditSummary())
-                if (n >= 60) { clearInterval(timer); setBusy('') }
+                try { setAudit(await api.auditSummary()) } catch { /* 下一轮再试 */ }
+                if (n >= 60) { window.clearInterval(timer); setBusy('') }
               }, 5000)
+              timersRef.current.push(timer)
             } catch (e: any) { message.error(e.message); setBusy('') }
           }}>体检全部标的</Button>
           {(['ok', 'warn', 'broken'] as const).map((g) => (

@@ -1,0 +1,90 @@
+{
+  "id": "turnover_shock",
+  "name": "异常换手（关注度冲击，反向）",
+  "description": "成交量相对自身过去常态的突变放大（volume / 过去 60 日均量），高比值对应消息冲击与散户扎堆，后续跑输；反向买入比值最低的一批。与 lowturn 的换手水平不同，这里是相对自身常态的突变。",
+  "market": "cn",
+  "freq": "1d",
+  "version": "1.0.0",
+  "author": "local",
+  "tags": [
+    "factor",
+    "liquidity",
+    "reversal"
+  ],
+  "fundamentals": [],
+  "applicability": {
+    "verdict": "negative",
+    "pools": [
+      "index:000300",
+      "index:000905"
+    ],
+    "window": [
+      "2019-01-01",
+      "2026-11-30"
+    ],
+    "summary": "两池皆跑输同池等权：hs300 年化 9.22%、夏普 0.382、回撤 −41.38%、换手 20.49、超额 −7.95%；zz500 年化 7.66%、夏普 0.294、回撤 −39.69%、换手 20.95、超额 −5.49%。月度 IC 接近 0（hs300 +0.0002/t=0.01，zz500 +0.0109/t=0.99）。",
+    "uncertainty": "±5pp（成分单日快照）",
+    "evidence": [
+      "run:062c22c324d25766",
+      "run:b14cd3eb8502d7c0"
+    ]
+  },
+  "params_schema": {
+    "type": "object",
+    "properties": {
+      "lookback": {
+        "type": "integer",
+        "title": "常态均量窗口（日）",
+        "default": 60,
+        "minimum": 20,
+        "maximum": 250
+      },
+      "top_n": {
+        "type": "integer",
+        "title": "持仓只数",
+        "default": 10,
+        "minimum": 1,
+        "maximum": 50
+      },
+      "min_amount": {
+        "type": "number",
+        "title": "日均成交额下限（元）",
+        "default": 30000000,
+        "minimum": 0,
+        "description": "默认 3000 万；设 0 可看未过滤流动性的原始效应"
+      },
+      "rebalance": {
+        "type": "string",
+        "title": "调仓频率",
+        "default": "monthly",
+        "enum": [
+          "daily",
+          "weekly",
+          "monthly"
+        ]
+      }
+    },
+    "required": [
+      "lookback",
+      "top_n",
+      "rebalance"
+    ]
+  },
+  "guide": {
+    "thesis": "避开成交量相对自身常态突然放大的票，买异常换手最低的一批。",
+    "logic": "base=volume.rolling(lookback).mean().shift(1)（过去常态均量，不含当天），shock=volume/base，score=−shock；可叠加日均成交额下限；调仓日降序取前 top_n。高比值对应消息冲击或散户扎堆关注，情绪退潮后回落。与 lowturn 用换手水平不同，这里是相对自身历史常态的突变。",
+    "params": {
+      "lookback": "常态均量窗口（日）；调大基准更稳、突变识别更钝，调小基准噪声大；边界 20~250，默认 60。",
+      "top_n": "持仓只数；调大分散、调小集中；边界 1~50，默认 10。",
+      "min_amount": "日均成交额下限（元）；调大排掉低流动性小票，设 0 看未过滤原始效应；默认 3000 万。",
+      "rebalance": "调仓频率；只能取 daily/weekly/monthly，默认 monthly。"
+    },
+    "works_when": "样本内未跑赢等权；月度 IC hs300 +0.0002（t=0.01）、zz500 +0.0109（t=0.99），基本没有稳定排序信息，仅作为关注度冲击方向的研究记录。",
+    "fails_when": "hs300 年化 9.22%、夏普 0.382、回撤 −41.38%、换手 20.49，超额 −7.95%；zz500 年化 7.66%、夏普 0.294、回撤 −39.69%、换手 20.95，超额 −5.49%。两池均跑输等权，判 negative。",
+    "risks": "换手极高（20.5~21.0 倍）、成本拖累大；成交量受送转、增发、停牌复牌扰动；基准均量在长期缩量股上不稳；纯交易行为信号无基本面支撑；IC 接近 0，排序能力未被证实。",
+    "evidence": [
+      "run:062c22c324d25766",
+      "run:b14cd3eb8502d7c0"
+    ]
+  }
+}

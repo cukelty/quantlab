@@ -38,20 +38,29 @@ def seed_defaults() -> None:
 
 
 def list_strategies() -> list[dict]:
+    from app.domains.strategy.guide import summarize
+
     out = []
     for m in repo.list_all():
         m["version"] = repo.head_version(m["id"])
         m["version_seq"] = repo.version_seq(m["id"])   # v1 / v2，给人看
+        # 列表页只要"一句话逻辑"和"有没有写说明"，整份 guide 留给详情页
+        m.update(summarize(m.get("guide")))
+        m.pop("guide", None)
         out.append(m)
     return out
 
 
 def get_strategy(sid: str) -> dict:
+    from app.domains.strategy.guide import validate_guide
+
     meta = repo.read_meta(sid)
     meta["id"] = sid
     meta["code"] = repo.read_code(sid)
     meta["version"] = repo.head_version(sid)
     meta["history"] = repo.history(sid)
+    # 说明书是否完整也一起返回：前端详情页可以直接提示"这份说明已过期"
+    meta["guide_issues"] = validate_guide(meta)
     return meta
 
 
@@ -146,7 +155,12 @@ def diff(sid: str) -> str:
 
 
 def validate_params(schema: dict, params: dict) -> dict:
-    """按 JSON Schema 做最小校验（required / type / enum / 范围）。"""
+    """按 JSON Schema 做最小校验（required / type / enum / 范围 / 互斥边界 / 跨字段）。
+
+    刻意不引 jsonschema 依赖：支持的子集足够小，自己写反而能把报错写成中文人话。
+    但"schema 声明了、代码没实现"的选项必须拦住 —— quality_value 曾在 enum 里
+    放了 quarterly，选中即崩，属于声明与实现脱节。
+    """
     errors = []
     props = (schema or {}).get("properties", {})
     for key in (schema or {}).get("required", []):
@@ -167,6 +181,20 @@ def validate_params(schema: dict, params: dict) -> dict:
             errors.append(f"{key} 不得小于 {spec['minimum']}")
         if "maximum" in spec and isinstance(val, (int, float)) and val > spec["maximum"]:
             errors.append(f"{key} 不得大于 {spec['maximum']}")
+        if "exclusiveMinimum" in spec and isinstance(val, (int, float)) and val <= spec["exclusiveMinimum"]:
+            errors.append(f"{key} 必须大于 {spec['exclusiveMinimum']}")
+        if "exclusiveMaximum" in spec and isinstance(val, (int, float)) and val >= spec["exclusiveMaximum"]:
+            errors.append(f"{key} 必须小于 {spec['exclusiveMaximum']}")
+        if "multipleOf" in spec and isinstance(val, (int, float)) and spec["multipleOf"]:
+            step = spec["multipleOf"]
+            if abs(val / step - round(val / step)) > 1e-9:
+                errors.append(f"{key} 必须是 {step} 的整数倍")
+    # 跨字段约束：dual_ma 要求 fast < slow，否则"金叉"条件永远不成立，
+    # 参数合法但策略退化成空仓 —— 这类错误不该留给用户自己发现。
+    if (schema or {}).get("x-constraints", {}).get("fast_lt_slow"):
+        fast, slow = params.get("fast"), params.get("slow")
+        if isinstance(fast, (int, float)) and isinstance(slow, (int, float)) and fast >= slow:
+            errors.append(f"短均线 fast({fast}) 必须小于长均线 slow({slow})")
     return {"valid": not errors, "errors": errors}
 
 

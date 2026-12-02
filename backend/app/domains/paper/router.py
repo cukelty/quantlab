@@ -13,7 +13,7 @@ class AccountRequest(BaseModel):
     strategy_id: str
     params: dict = Field(default_factory=dict)
     universe: str = "demo"
-    cash: float = 1_000_000.0
+    cash: float = Field(1_000_000.0, gt=0, le=1e12, description="初始资金（元）")
 
 
 @router.get("/accounts", summary="账户列表")

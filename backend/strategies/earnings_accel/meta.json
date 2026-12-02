@@ -5,8 +5,14 @@
   "market": "cn",
   "freq": "1d",
   "author": "system",
-  "tags": ["factor", "growth"],
-  "fundamentals": ["profit_yoy", "revenue_yoy"],
+  "tags": [
+    "factor",
+    "growth"
+  ],
+  "fundamentals": [
+    "profit_yoy",
+    "revenue_yoy"
+  ],
   "applicability": {
     "verdict": "negative",
     "pools": [
@@ -28,12 +34,53 @@
   "params_schema": {
     "type": "object",
     "properties": {
-      "top_n": {"type": "integer", "title": "持仓只数", "default": 10, "minimum": 1, "maximum": 50},
-      "min_revenue_yoy": {"type": "number", "title": "营收同比下限（%）", "default": 0.0, "description": "只买营收仍在增长的标的；设成负数可以放宽到『营收没崩就行』"},
-      "rebalance": {"type": "string", "title": "调仓频率", "default": "monthly", "enum": ["daily", "weekly", "monthly"]}
+      "top_n": {
+        "type": "integer",
+        "title": "持仓只数",
+        "default": 10,
+        "minimum": 1,
+        "maximum": 50
+      },
+      "min_revenue_yoy": {
+        "type": "number",
+        "title": "营收同比下限（%）",
+        "default": 0.0,
+        "description": "只买营收仍在增长的标的；设成负数可以放宽到『营收没崩就行』"
+      },
+      "rebalance": {
+        "type": "string",
+        "title": "调仓频率",
+        "default": "monthly",
+        "enum": [
+          "daily",
+          "weekly",
+          "monthly"
+        ]
+      }
     },
-    "required": ["top_n", "rebalance"]
+    "required": [
+      "top_n",
+      "rebalance"
+    ]
   },
   "created_at": "2026-12-02T21:00:00",
-  "updated_at": "2026-12-02T21:00:00"
+  "updated_at": "2026-12-02T21:00:00",
+  "guide": {
+    "thesis": "买净利润同比增速环比改善、且营收仍增长的公司，赚景气二阶变化的钱。",
+    "logic": "accel = 本季已公布 profit_yoy − 上一段已公布 profit_yoy（按值变化切段取上一段，避免 ffilled 面板上 shift(1) 恒为 0）；要求 revenue_yoy > min_revenue_yoy 做同向确认；调仓日按 accel 降序取前 top_n。只有利润加速而营收缩水，多为费用调节或一次性损益，不是真实景气。",
+    "params": {
+      "top_n": "持仓只数；边界 1~50，默认 10。",
+      "min_revenue_yoy": "营收同比下限（%）；调大排掉营收下滑票、确认更严，调负可放宽到营收没崩即可；默认 0.0。",
+      "rebalance": "调仓频率；只能取 daily/weekly/monthly，默认 monthly。"
+    },
+    "works_when": "未在本库测出适用区制；两池回测均为负（见失效证据），不建议作为配置依据。",
+    "fails_when": "hs300 年化 6.37%、夏普 0.275、回撤 −41.56%，超额 vs 等权 −10.80%；zz500 年化 −0.75%、夏普 −0.030、回撤 −53.20%，超额 −13.90%（docs/32）；docs/33 判 negative，停用。",
+    "risks": "累计同比口径混入基期效应；财报披露滞后，信号更新慢；一次性损益扭曲增速；样本外衰减；两池皆负，证据已否掉该方向。",
+    "evidence": [
+      "docs/32",
+      "docs/33",
+      "run:ddee3425bce2405f",
+      "run:d6c105c05e0d19fb"
+    ]
+  }
 }

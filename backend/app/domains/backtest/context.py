@@ -40,7 +40,7 @@ class Context:
         return self.index_data
 
     def rebalance_dates(self, freq: str = "weekly") -> pd.DatetimeIndex:
-        """调仓日：日频=全部交易日；周频=每周最后一个交易日；月频=每月最后一个交易日。"""
+        """调仓日：日频=全部交易日；周/月/季频=对应周期最后一个交易日。"""
         cal = self.calendar
         if freq == "daily":
             return cal
@@ -50,5 +50,10 @@ class Context:
             return cal[grp.groupby(level=0).tail(1).values]
         if freq == "monthly":
             grp = pd.Series(range(len(cal)), index=cal.to_period("M"))
+            return cal[grp.groupby(level=0).tail(1).values]
+        if freq == "quarterly":
+            # 季频曾被 schema 声明（quality_value）但引擎没实现，选中即崩；
+            # 按自然季末（3/6/9/12 月最后一个交易日）取，和月度同一套写法。
+            grp = pd.Series(range(len(cal)), index=cal.to_period("Q"))
             return cal[grp.groupby(level=0).tail(1).values]
         raise ValueError(f"未知调仓频率: {freq}")

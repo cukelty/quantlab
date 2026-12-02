@@ -2,8 +2,9 @@ import { PlayCircleOutlined, PlusOutlined, ReloadOutlined } from '@ant-design/ic
 import {
   Alert, Button, Card, Col, Empty, Form, InputNumber, Row, Select, Space, Statistic, Table, Tag, message,
 } from 'antd'
-import { useEffect, useState } from 'react'
+import { useEffect, useRef, useState } from 'react'
 import { api, fmtMoney, fmtPct } from '../api/client'
+import UniverseSelect, { DEFAULT_UNIVERSE } from '../components/UniverseSelect'
 
 /**
  * 纸面交易：每天只走一步，检验策略在真实时间流里能不能落地。
@@ -15,13 +16,14 @@ export default function PaperTrade() {
   const [current, setCurrent] = useState<any>(null)
   const [busy, setBusy] = useState('')
   const [form] = Form.useForm()
+  const seqRef = useRef(0)
 
   const loadAccounts = () => api.paperAccounts().then(setAccounts).catch(() => {})
 
   useEffect(() => {
     api.strategies().then((s) => {
       setStrategies(s)
-      form.setFieldsValue({ strategy_id: s[0]?.id, cash: 1000000 })
+      form.setFieldsValue({ strategy_id: s[0]?.id, cash: 1000000, universe: DEFAULT_UNIVERSE })
     })
     loadAccounts()
   }, [])
@@ -31,7 +33,7 @@ export default function PaperTrade() {
     setBusy('create')
     try {
       const acc = await api.createPaperAccount({
-        strategy_id: v.strategy_id, params: {}, universe: 'demo', cash: v.cash,
+        strategy_id: v.strategy_id, params: {}, universe: v.universe || DEFAULT_UNIVERSE, cash: v.cash,
       })
       message.success('账户已创建')
       setCurrent(acc)
@@ -72,6 +74,9 @@ export default function PaperTrade() {
               <Form.Item name="strategy_id" label="策略" rules={[{ required: true }]}>
                 <Select options={strategies.map((s) => ({ value: s.id, label: `${s.name} (${s.id})` }))} />
               </Form.Item>
+              <Form.Item name="universe" label="标的池">
+                <UniverseSelect />
+              </Form.Item>
               <Form.Item name="cash" label="初始资金">
                 <InputNumber style={{ width: '100%' }} min={10000} step={100000} />
               </Form.Item>
@@ -87,7 +92,12 @@ export default function PaperTrade() {
               {accounts.map((a) => (
                 <div
                   key={a.id}
-                  onClick={() => api.paperAccount(a.id).then(setCurrent).catch(() => {})}
+                  onClick={() => {
+                    const seq = ++seqRef.current
+                    api.paperAccount(a.id)
+                      .then((acc) => { if (seq === seqRef.current) setCurrent(acc) })
+                      .catch(() => {})
+                  }}
                   style={{
                     cursor: 'pointer', padding: '8px 10px', borderRadius: 6,
                     border: `1px solid ${current?.id === a.id ? '#2563eb' : '#16213a'}`,

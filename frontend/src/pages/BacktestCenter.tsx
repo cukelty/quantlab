@@ -1,13 +1,15 @@
 import { AppstoreOutlined, DownOutlined, PlayCircleOutlined, PlusOutlined, ReloadOutlined, StarFilled, StarOutlined, UnorderedListOutlined, UpOutlined } from '@ant-design/icons'
 import {
-  Button, Card, Col, Collapse, DatePicker, Empty, Form, InputNumber, Row, Segmented, Select, Table, Tag,
+  Button, Card, Col, Collapse, DatePicker, Empty, Form, InputNumber, Row, Segmented, Select, Space, Table, Tag,
   message, Progress, Input,
 } from 'antd'
 import dayjs from 'dayjs'
-import { useEffect, useMemo, useState } from 'react'
+import { useEffect, useMemo, useRef, useState } from 'react'
 import { Link, useNavigate } from 'react-router-dom'
-import { api, fmtNum, fmtPct, waitTask } from '../api/client'
+import { api, fmtNum, fmtPct, isAbortError, waitTask } from '../api/client'
+import EngineApproxTag from '../components/EngineBadge'
 import SchemaFields, { defaultsOf } from '../components/ParamForm'
+import UniverseSelect, { DEFAULT_UNIVERSE } from '../components/UniverseSelect'
 
 export default function BacktestCenter() {
   const nav = useNavigate()
@@ -31,6 +33,11 @@ export default function BacktestCenter() {
   const [favOnly, setFavOnly] = useState(false)
   const [tagF, setTagF] = useState<string>('all')
   const [view, setView] = useState<'list' | 'topic'>('list')
+
+  // 竞态保护：切换策略时旧的 schema 预览请求不得覆盖新选择。
+  const pickSeqRef = useRef(0)
+  const taskCtrlRef = useRef<AbortController | null>(null)
+  useEffect(() => () => { taskCtrlRef.current?.abort() }, [])
 
   const loadRuns = () => api.runs(500).then(setRuns).catch(() => {})
 
@@ -115,13 +122,15 @@ export default function BacktestCenter() {
   }, [idxList])
 
   const pick = async (sid: string, list = strategies) => {
+    const seq = ++pickSeqRef.current
     const s = list.find((x) => x.id === sid) || (await api.strategy(sid))
+    if (seq !== pickSeqRef.current) return
     setCurrent(s)
     const isIdx = s.market === 'index'
     const code = form.getFieldValue('index') || idxList[0]?.code
     const meta = idxList.find((x) => x.code === code)
     form.setFieldsValue({
-      universe: 'demo',
+      universe: DEFAULT_UNIVERSE,
       index: code,
       // 指数自己有上市日，默认区间跟着数据走，免得一提交就报"起点太早"
       range: isIdx
@@ -157,6 +166,8 @@ export default function BacktestCenter() {
 
   const submit = async () => {
     const v = await form.validateFields()
+    const ctrl = new AbortController()
+    taskCtrlRef.current = ctrl
     setRunning(true)
     try {
       const range = {
@@ -178,7 +189,7 @@ export default function BacktestCenter() {
           strategy_id, params, benchmark, universe, ...range,
           cost: { initial_cash, commission_rate, slippage_bps },
         })
-      const t = await waitTask(task_id, (tk) => setTask(tk))
+      const t = await waitTask(task_id, { signal: ctrl.signal, onProgress: (tk) => setTask(tk) })
       setTask(t)
       if (t.status === 'success') {
         message.success(t.result?.reused ? '命中相同配置的历史回测' : '回测完成')
@@ -188,7 +199,7 @@ export default function BacktestCenter() {
         message.error(`失败：${(t.error || '').split('\n')[0].slice(0, 160)}`)
       }
     } catch (e: any) {
-      message.error(e.message)
+      if (!isAbortError(e)) message.error(e.message)
     } finally {
       setRunning(false)
     }
@@ -292,7 +303,7 @@ export default function BacktestCenter() {
                 <>
                   <Row gutter={12}>
                     <Col span={10}>
-                      <Form.Item name="universe" label="标的池"><Select options={[{ value: 'demo', label: '样例池' }, { value: 'hs300', label: '沪深300' }]} /></Form.Item>
+                      <Form.Item name="universe" label="标的池"><UniverseSelect /></Form.Item>
                     </Col>
                     <Col span={14}>
                       <Form.Item name="range" label="区间"><DatePicker.RangePicker style={{ width: '100%' }} /></Form.Item>
@@ -401,6 +412,7 @@ export default function BacktestCenter() {
                               </span>
                               <span className="ql-mono" style={{ width: 118 }}>{r.id}</span>
                               <span style={{ width: 120, color: '#94a3b8' }}>{r.strategy_id}</span>
+                              <EngineApproxTag run={r} />
                               <span className={r.metrics?.annual_return >= 0 ? 'pos' : 'neg'} style={{ width: 66 }}>
                                 {r.metrics?.annual_return === undefined ? '—' : fmtPct(r.metrics.annual_return)}
                               </span>
@@ -445,7 +457,15 @@ export default function BacktestCenter() {
                 },
                 { title: '夏普', width: 60, render: (_, r: any) => fmtNum(r.metrics?.sharpe) },
                 { title: '回撤', width: 70, render: (_, r: any) => fmtPct(r.metrics?.max_drawdown) },
-                { title: '策略', dataIndex: 'strategy_id', width: 118, ellipsis: true },
+                {
+                  title: '策略', dataIndex: 'strategy_id', width: 138, ellipsis: true,
+                  render: (v, r) => (
+                    <Space size={6} wrap={false}>
+                      <span>{v}</span>
+                      <EngineApproxTag run={r} />
+                    </Space>
+                  ),
+                },
                 {
                   // 一行放不下 19 个字符的日期（122px 里会折成两行、还把行高撑开），
                   // 改成上下两行、年份两位：宽度砍到 74px，读起来仍是"从哪到哪"。

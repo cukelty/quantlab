@@ -1,0 +1,90 @@
+{
+  "id": "max_lottery",
+  "name": "MAX 彩票偏好（反向）",
+  "description": "过去 N 日单日最大涨幅越高越像彩票股，后续越容易跑输；反向买入 MAX 最低的一批。收益来源是投资者对极端右尾的偏好偏差，与区间动量、反转类价格信号不同源。",
+  "market": "cn",
+  "freq": "1d",
+  "version": "1.0.0",
+  "author": "local",
+  "tags": [
+    "factor",
+    "lottery",
+    "reversal"
+  ],
+  "fundamentals": [],
+  "applicability": {
+    "verdict": "negative",
+    "pools": [
+      "index:000300",
+      "index:000905"
+    ],
+    "window": [
+      "2019-01-01",
+      "2026-11-30"
+    ],
+    "summary": "两池皆跑输同池等权：hs300 年化 2.05%、夏普 0.143、回撤 −25.99%、换手 17.86、超额 −15.12%；zz500 年化 7.75%、夏普 0.424、回撤 −24.56%、换手 20.43、超额 −5.40%。月度 IC 弱（hs300 +0.0211/t=0.91，zz500 +0.0415/t=2.10）。",
+    "uncertainty": "±5pp（成分单日快照）",
+    "evidence": [
+      "run:8461299ecd006bdf",
+      "run:e20bd8dae8e9de37"
+    ]
+  },
+  "params_schema": {
+    "type": "object",
+    "properties": {
+      "lookback": {
+        "type": "integer",
+        "title": "MAX 回看天数",
+        "default": 20,
+        "minimum": 5,
+        "maximum": 120
+      },
+      "top_n": {
+        "type": "integer",
+        "title": "持仓只数",
+        "default": 10,
+        "minimum": 1,
+        "maximum": 50
+      },
+      "min_amount": {
+        "type": "number",
+        "title": "日均成交额下限（元）",
+        "default": 30000000,
+        "minimum": 0,
+        "description": "默认 3000 万；设 0 可看未过滤流动性的原始效应"
+      },
+      "rebalance": {
+        "type": "string",
+        "title": "调仓频率",
+        "default": "monthly",
+        "enum": [
+          "daily",
+          "weekly",
+          "monthly"
+        ]
+      }
+    },
+    "required": [
+      "lookback",
+      "top_n",
+      "rebalance"
+    ]
+  },
+  "guide": {
+    "thesis": "避开近期出现过极端单日暴涨的彩票股，买 MAX 最低的一批。",
+    "logic": "ret=close_adj.pct_change(lookback)，MAX=ret.rolling(lookback, min_periods).max()，score=−MAX；调仓日按 score 降序取前 top_n，可叠加 n 日日均成交额下限。MAX 度量右尾单日极端涨幅，与动量的区间平均涨幅是不同信息；彩票偏好理论认为极端上涨吸引博彩资金、推高价格，后续均值回落。",
+    "params": {
+      "lookback": "MAX 回看交易日数；调大纳入更久的极端日、信号更钝，调小贴近近期暴涨、噪声大；边界 5~120，默认 20。",
+      "top_n": "持仓只数；调大分散、调小集中；边界 1~50，默认 10。",
+      "min_amount": "日均成交额下限（元）；调大排掉小票彩票股，设 0 可看未过滤的原始效应；默认 3000 万。",
+      "rebalance": "调仓频率；只能取 daily/weekly/monthly，默认 monthly。"
+    },
+    "works_when": "样本内未跑赢同池等权；月度 IC 在 zz500 为 +0.0415（t=2.10）、hs300 +0.0211（t=0.91），方向符合假设但强度弱，仅可作为研究记录。",
+    "fails_when": "hs300 年化 2.05%、夏普 0.143、回撤 −25.99%、换手 17.86，超额 vs 等权 −15.12%；zz500 年化 7.75%、夏普 0.424、回撤 −24.56%、换手 20.43，超额 −5.40%。两池均跑输等权，判 negative。",
+    "risks": "换手高（17.9~20.4 倍）、成本敏感；MAX 对单日涨停与停牌复牌缺口敏感；纯价格信号无基本面支撑；彩票效应在大盘股中可能被套利抹平；样本外衰减未验证。",
+    "evidence": [
+      "run:8461299ecd006bdf",
+      "run:e20bd8dae8e9de37"
+    ]
+  }
+}

@@ -166,6 +166,16 @@ def mark_filled(cid: str, shares: int, price: float, *, actor: str | None = None
     return rec
 
 
+def _csv_safe(value) -> str:
+    """CSV 公式注入防护：以 = + - @ 开头的单元格在 Excel/WPS 里会被当公式执行。
+
+    证券代码本身是数字，但自定义池的代码、订单号是可写的，导出给人工下单时
+    会经过 Excel —— 一个前导单引号就能让单元格保持纯文本。
+    """
+    s = "" if value is None else str(value)
+    return "'" + s if s[:1] in ("=", "+", "-", "@") else s
+
+
 def export_csv(account_id: str) -> str:
     """导出待执行清单，供人工对照 APP 下单。"""
     rows = list_orders(account_id, status="pending", limit=1000)
@@ -173,8 +183,9 @@ def export_csv(account_id: str) -> str:
     w = csv.writer(buf)
     w.writerow(["证券代码", "方向", "委托数量", "参考价", "参考金额", "信号日", "订单号"])
     for r in rows:
-        w.writerow([r["symbol"], "买入" if r["side"] == "buy" else "卖出", r["shares"],
-                    f'{r["ref_price"]:.3f}', f'{r["amount"]:.2f}', r["signal_date"], r["id"]])
+        w.writerow([_csv_safe(r["symbol"]), "买入" if r["side"] == "buy" else "卖出", r["shares"],
+                    f'{r["ref_price"]:.3f}', f'{r["amount"]:.2f}',
+                    _csv_safe(r["signal_date"]), _csv_safe(r["id"])])
     return buf.getvalue()
 
 

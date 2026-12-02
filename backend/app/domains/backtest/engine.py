@@ -38,15 +38,25 @@ class BacktestResult:
     stats: dict
 
 
-def _normalize_weights(raw: pd.DataFrame, symbols: list[str]) -> pd.DataFrame:
+def _normalize_weights(raw: pd.DataFrame, symbols: list[str],
+                       listed: pd.DataFrame | None = None) -> pd.DataFrame:
     """把策略输出统一成 0~1 的目标权重。
 
     - bool / 0-1 选股矩阵 -> 等权（满仓）
     - float 权重 -> 保留原意；若合计 > 1 则归一
+
+    `listed`：每只标的"截至当天是否已经上市并有过行情"。没有它，池子里
+    尚未上市的新股会被算进等权分母 —— 同一份 buy_hold，回测跑到 2023 和
+    跑到 2025 会得到不同的权重（多出来的新股占了一份权重却没有价格），
+    前缀不变性因此出现 0.7% 的差异。这不是前视，但会让"历史回测"随数据
+    更新而变，同样不能接受。
     """
     raw = raw.reindex(columns=symbols)
     if raw.empty:
         return raw
+    if listed is not None:
+        raw = raw.where(listed.reindex_like(raw).fillna(False), other=False if
+                        raw.dtypes.apply(pd.api.types.is_bool_dtype).any() else 0.0)
     if raw.dtypes.apply(pd.api.types.is_bool_dtype).any():
         mask = raw.fillna(False).astype(bool)
         n = mask.sum(axis=1).replace(0, np.nan)
@@ -185,9 +195,21 @@ def run_backtest(
             raise ValueError("策略未产生任何信号")
         weights = raw
 
+    if isinstance(weights, pd.Series):
+        # 指数择时类策略返回的是"仓位序列"（0~1），不是选股权重矩阵。
+        # 它们只能走 /api/backtest/run-index（仓位 × 指数收益，不撮合）；
+        # 从组合入口提交时，第一列是某只股票，按它择时得到的仓位没有意义。
+        raise ValueError(
+            "该策略返回“仓位序列”，属指数择时策略，只能通过指数回测入口提交"
+            "（/api/backtest/run-index，index=000300 等）；"
+            "组合入口（universe=hs300/zz500）只接受选股或权重矩阵。"
+        )
     weights = weights.copy()
     weights.index = pd.to_datetime(weights.index)
-    weights = _normalize_weights(weights, symbols)
+    # "曾经有过行情"之后就一直算已上市（停牌日仍算持有），只用原始 close 判断，
+    # 避免把停牌当成退市、把仓位强行归零。
+    listed = close_px.notna().cummax()
+    weights = _normalize_weights(weights, symbols, listed.reindex(weights.index))
 
     # 信号日 -> 执行日（下一个交易日）
     schedule: dict[pd.Timestamp, pd.Series] = {}
@@ -491,8 +513,13 @@ def run_backtest(
         base = prev.iloc[-1] if len(prev) else cfg.initial_cash
         dd = (g / g.cummax() - 1).min()
         by = bench[bench.index.year == y]
+        # 基准的分年基期必须和策略一致：都用"上年末净值"。
+        # 原来用年内首日收盘，漏掉了"上年末 → 年内首日"这一天，
+        # 逐年对比时基准侧永远少一段涨跌。
+        prev_bench = bench[bench.index.year < y]
+        b_base = float(prev_bench.iloc[-1]) if len(prev_bench) else cfg.initial_cash
         yearly.append({"year": int(y), "ret": round(float(g.iloc[-1] / base - 1), 4),
-                       "benchmark": round(float(by.iloc[-1] / by.iloc[0] - 1), 4) if len(by) > 1 else 0.0,
+                       "benchmark": round(float(by.iloc[-1] / b_base - 1), 4) if len(by) else 0.0,
                        "maxdd": round(float(dd), 4)})
 
     last = timeline[-1]

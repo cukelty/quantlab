@@ -40,6 +40,11 @@ def check_strategies() -> int:
         fund_decl = set(meta.get("fundamentals") or [])
         for k in sorted(fund_used - fund_decl):
             problems.append(f"{sid}: 代码用了 fund_{k}，但 meta.fundamentals 没声明")
+
+        # 中文说明书：每个策略都要有，且参数说明必须和 schema 一一对应
+        from app.domains.strategy.guide import validate_guide
+
+        problems.extend(validate_guide(meta))
     return len(metas)
 
 

@@ -5,7 +5,10 @@
   "market": "cn",
   "freq": "1d",
   "author": "system",
-  "tags": ["template", "factor"],
+  "tags": [
+    "template",
+    "factor"
+  ],
   "applicability": {
     "verdict": "negative",
     "pools": [
@@ -19,14 +22,69 @@
   "params_schema": {
     "type": "object",
     "properties": {
-      "lookback": {"type": "integer", "title": "动量回看（日）", "default": 120, "minimum": 20, "maximum": 250},
-      "vol_window": {"type": "integer", "title": "波动率窗口（日）", "default": 60, "minimum": 10, "maximum": 250},
-      "top_n": {"type": "integer", "title": "持仓只数", "default": 10, "minimum": 1, "maximum": 50},
-      "rebalance": {"type": "string", "title": "调仓频率", "default": "monthly", "enum": ["daily", "weekly", "monthly"]},
-      "min_mom": {"type": "number", "title": "最小动量门槛", "default": 0.0, "description": "动量低于该值直接不买；设 0 表示只买上涨的票"}
+      "lookback": {
+        "type": "integer",
+        "title": "动量回看（日）",
+        "default": 120,
+        "minimum": 20,
+        "maximum": 250
+      },
+      "vol_window": {
+        "type": "integer",
+        "title": "波动率窗口（日）",
+        "default": 60,
+        "minimum": 10,
+        "maximum": 250
+      },
+      "top_n": {
+        "type": "integer",
+        "title": "持仓只数",
+        "default": 10,
+        "minimum": 1,
+        "maximum": 50
+      },
+      "rebalance": {
+        "type": "string",
+        "title": "调仓频率",
+        "default": "monthly",
+        "enum": [
+          "daily",
+          "weekly",
+          "monthly"
+        ]
+      },
+      "min_mom": {
+        "type": "number",
+        "title": "最小动量门槛",
+        "default": 0.0,
+        "description": "动量低于该值直接不买；设 0 表示只买上涨的票"
+      }
     },
-    "required": ["lookback", "vol_window", "top_n", "rebalance"]
+    "required": [
+      "lookback",
+      "vol_window",
+      "top_n",
+      "rebalance"
+    ]
   },
   "created_at": "2026-12-01T10:00:00",
-  "updated_at": "2026-12-01T10:00:00"
+  "updated_at": "2026-12-01T10:00:00",
+  "guide": {
+    "thesis": "用动量除以波动率做类夏普得分，避开又急又抖的票。",
+    "logic": "mom=close.pct_change(lookback)，vol=日收益 rolling(vol_window, min_periods=20).std()；score = mom/vol×√252，并要求 mom>min_mom；调仓日降序取前 top_n。同样涨幅下越稳的票得分越高，是纯动量的风险调整改良版本。",
+    "params": {
+      "lookback": "动量回看（日）；边界 20~250，默认 120。",
+      "vol_window": "波动率窗口（日）；边界 10~250，默认 60。",
+      "top_n": "持仓只数；边界 1~50，默认 10。",
+      "rebalance": "调仓频率；只能取 daily/weekly/monthly，默认 monthly。",
+      "min_mom": "最小动量门槛；低于该值直接不买，0=只买上涨票；调高更挑剔，默认 0。"
+    },
+    "works_when": "未测出正向排序；作为纯动量的改良对照保留，不构成适用证据。",
+    "fails_when": "hs300 横截面 ρ=−0.20，方向与预期相反（docs/25/33）；判 negative。",
+    "risks": "仍是动量同源；波动率在急涨段被放大反而压低得分，可能卖飞强势股；小样本下 vol 接近 0 时得分不稳；成本随换手上升。",
+    "evidence": [
+      "docs/25",
+      "docs/33"
+    ]
+  }
 }

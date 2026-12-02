@@ -5,8 +5,14 @@
   "market": "cn",
   "freq": "1d",
   "author": "system",
-  "tags": ["factor", "quality"],
-  "fundamentals": ["eps", "ocf_ps"],
+  "tags": [
+    "factor",
+    "quality"
+  ],
+  "fundamentals": [
+    "eps",
+    "ocf_ps"
+  ],
   "applicability": {
     "verdict": "negative",
     "pools": [
@@ -29,12 +35,54 @@
   "params_schema": {
     "type": "object",
     "properties": {
-      "top_n": {"type": "integer", "title": "持仓只数", "default": 10, "minimum": 1, "maximum": 50},
-      "min_eps": {"type": "number", "title": "EPS 下限（元）", "default": 0.0, "description": "低于该值的亏损股不参与排名，避免应计比在分母上爆炸"},
-      "rebalance": {"type": "string", "title": "调仓频率", "default": "monthly", "enum": ["daily", "weekly", "monthly"]}
+      "top_n": {
+        "type": "integer",
+        "title": "持仓只数",
+        "default": 10,
+        "minimum": 1,
+        "maximum": 50
+      },
+      "min_eps": {
+        "type": "number",
+        "title": "EPS 下限（元）",
+        "default": 0.0,
+        "description": "低于该值的亏损股不参与排名，避免应计比在分母上爆炸"
+      },
+      "rebalance": {
+        "type": "string",
+        "title": "调仓频率",
+        "default": "monthly",
+        "enum": [
+          "daily",
+          "weekly",
+          "monthly"
+        ]
+      }
     },
-    "required": ["top_n", "rebalance"]
+    "required": [
+      "top_n",
+      "rebalance"
+    ]
   },
   "created_at": "2026-12-02T21:00:00",
-  "updated_at": "2026-12-02T21:00:00"
+  "updated_at": "2026-12-02T21:00:00",
+  "guide": {
+    "thesis": "买利润里现金含量最高、应计最少的一批，赚应计异象的钱。",
+    "logic": "accrual=(eps−ocf_ps)/(|eps|+|ocf_ps|+0.01)，落在 [−1,1]，同期流量相除抵消报告期长度；live 要求 eps、ocf 非空且 eps>min_eps；调仓日按 accrual 升序取前 top_n（越低越好）。Sloan(1996)：应计是会计估计、后续更易被修正，现金是事实。",
+    "params": {
+      "top_n": "持仓只数；边界 1~50，默认 10。",
+      "min_eps": "EPS 下限（元）；低于该值的亏损股排除，避免应计比在分母上符号翻转；默认 0.0。",
+      "rebalance": "调仓频率；只能取 daily/weekly/monthly，默认 monthly。"
+    },
+    "works_when": "hs300 年化 15.26%、夏普 0.746、回撤 −21.85%、换手 5.20（docs/32）；信息源与动量、低波不同，超额收益层面和状态切换动量相关仅 0.142。",
+    "fails_when": "hs300 跑输同池等权 1.91pp；zz500 年化 2.86%、超额 vs 等权 −10.30%、分组价差反向；月度 IC −0.019（t=−1.51）不显著（docs/32）；判 negative，不建议配置。",
+    "risks": "应计口径受累计报告期与会计政策影响；亏损股排除后剩余样本偏倚；季度数据更新慢；跨池不稳定；现有收益更可能来自 eps>0 过滤与集中持仓运气，而非应计因子本身。",
+    "evidence": [
+      "docs/32",
+      "docs/33",
+      "run:a637866253d97047",
+      "run:8fd03abe02d04bbb",
+      "run:c1961a8f62e57e4b"
+    ]
+  }
 }

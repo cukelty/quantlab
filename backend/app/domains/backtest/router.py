@@ -124,19 +124,24 @@ report_router = APIRouter(tags=["报告"])
 
 @report_router.get("/report/{run_id}", response_class=HTMLResponse, summary="可打印回测报告")
 def report(run_id: str, t: str | None = None):
+    from app.domains.auth import service as _auth
     from app.domains.backtest import report as rpt
     from app.domains.backtest import share
-    from app.core.config import settings as _cfg
-
-    d = service.get_run(run_id)
-    if not d:
-        raise HTTPException(404, "回测不存在")
 
     shared = None
-    if _cfg.auth_password:                      # 开了鉴权才要求 token（中间件已放行本路径）
+    # 这里原来判的是 auth_password（遗留 Basic 模式）——账号模式（users 表非空、
+    # auth_password 为空）下等于不设门：知道 run_id 就能看报告。
+    # 门控应对齐"系统是否要求登录"，而不是"有没有配 Basic 密码"。
+    if _auth.auth_required():
         shared = share.check(t, run_id)
-        if not shared:
+
+    # 有效分享链接是"一次性通行证"，不再叠加归属过滤；否则把链接发给同事，
+    # 对方登录自己的账号反而 404。
+    d = service.get_run(run_id, enforce=not bool(shared))
+    if not d:
+        if _auth.auth_required() and not shared:
             raise HTTPException(401, "需要登录，或使用有效的分享链接")
+        raise HTTPException(404, "回测不存在")
 
     result = d.get("result") or {}
     return HTMLResponse(rpt.render(d, d.get("metrics") or {}, result, shared=bool(shared)))
@@ -187,6 +192,20 @@ def cost_sensitivity(run_id: str):
         raise HTTPException(404, str(exc))
 
 
+@router.get("/multiple-testing", summary="库级多重检验（试了多少次、校正后几条还显著）")
+def multiple_testing(alpha: float = Query(0.05, gt=0, le=0.5)):
+    from app.domains.backtest import multiple_testing as mt
+
+    return mt.library_summary(alpha)
+
+
+@router.get("/holdout-status", summary="留出集花费情况（holdout 还是不是干净的样本外）")
+def holdout_status():
+    from app.domains.backtest import multiple_testing as mt
+
+    return mt.holdout_status()
+
+
 @router.get("/runs", summary="回测列表")
 def runs(limit: int = Query(50, le=500), strategy_id: str | None = None,
          include_derived: bool = Query(False, description="是否包含成本敏感度等派生的临时回测"),
@@ -210,6 +229,10 @@ def patch_run_meta(run_id: str, req: RunMetaRequest):
 def recompute_attribution_endpoint(run_id: str):
     from app.domains.backtest.service import recompute_attribution
 
+    # 先过可见性：这个接口会原地改写 result.json，和"读详情"不是同一类风险。
+    # 少了这一步，成员拿别人的 run_id 就能覆盖对方的归因与可信度段。
+    if not service.get_run(run_id):
+        raise HTTPException(404, "回测不存在")
     try:
         return recompute_attribution(run_id)
     except RuntimeError as exc:

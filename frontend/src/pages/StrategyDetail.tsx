@@ -1,14 +1,16 @@
 import { ArrowLeftOutlined, BranchesOutlined, HistoryOutlined, PlayCircleOutlined, SaveOutlined } from '@ant-design/icons'
 import Editor from '@monaco-editor/react'
 import {
-  Alert, Button, Card, Col, DatePicker, Form, Input, InputNumber, Modal, Progress,
+  Alert, Button, Card, Col, DatePicker, Form, InputNumber, Modal, Progress,
   Row, Space, Table, Tabs, Tag, message,
 } from 'antd'
 import dayjs from 'dayjs'
-import { useEffect, useState } from 'react'
+import { useEffect, useRef, useState } from 'react'
 import { Link, useNavigate, useParams } from 'react-router-dom'
-import { api, waitTask } from '../api/client'
+import { api, isAbortError, waitTask } from '../api/client'
 import { ApplicabilityBar } from '../components/Applicability'
+import StrategyGuide from '../components/StrategyGuide'
+import UniverseSelect, { DEFAULT_UNIVERSE } from '../components/UniverseSelect'
 import SchemaFields, { defaultsOf } from '../components/ParamForm'
 
 export default function StrategyDetail() {
@@ -26,17 +28,27 @@ export default function StrategyDetail() {
   const [viewVersion, setViewVersion] = useState<{ open: boolean; code?: string; commit?: string }>({ open: false })
   const [form] = Form.useForm()
 
-  const load = async () => {
-    const d = await api.strategy(id)
-    setData(d)
-    setCode(d.code)
-    setDirty(false)
-    form.setFieldsValue(defaultsOf(d.params_schema))
-  }
+  // 竞态保护：切换策略时 abort 上一次请求，并用序号保证旧响应不覆盖新状态。
+  const seqRef = useRef(0)
+  const taskCtrlRef = useRef<AbortController | null>(null)
 
   useEffect(() => {
-    load().catch((e) => message.error(e.message))
-  }, [id])
+    const ctrl = new AbortController()
+    const seq = ++seqRef.current
+    api.strategy(id, ctrl.signal)
+      .then((d) => {
+        if (seq !== seqRef.current || ctrl.signal.aborted) return
+        setData(d)
+        setCode(d.code)
+        setDirty(false)
+        form.setFieldsValue(defaultsOf(d.params_schema))
+      })
+      .catch((e) => { if (!isAbortError(e)) message.error(e.message) })
+    return () => { ctrl.abort() }
+  }, [id, form])
+
+  // 卸载时中断在跑的任务轮询，避免游离定时器回写已卸载组件。
+  useEffect(() => () => { taskCtrlRef.current?.abort() }, [])
 
   const save = async () => {
     setSaving(true)
@@ -55,6 +67,8 @@ export default function StrategyDetail() {
   const submitRun = async () => {
     const v = await form.validateFields()
     const { _universe, _range, _cash, _comm, _slip, ...params } = v
+    const ctrl = new AbortController()
+    taskCtrlRef.current = ctrl
     setRunning(true)
     try {
       const { task_id } = await api.runBacktest({
@@ -65,7 +79,7 @@ export default function StrategyDetail() {
         end: _range[1].format('YYYY-MM-DD'),
         cost: { initial_cash: _cash, commission_rate: _comm, slippage_bps: _slip },
       })
-      const t = await waitTask(task_id, (tk) => setTask(tk))
+      const t = await waitTask(task_id, { signal: ctrl.signal, onProgress: (tk) => setTask(tk) })
       setTask(t)
       if (t.status === 'success') {
         message.success('回测完成')
@@ -75,7 +89,7 @@ export default function StrategyDetail() {
         message.error(`回测失败：${(t.error || '').slice(0, 300)}`)
       }
     } catch (e: any) {
-      message.error(e.message)
+      if (!isAbortError(e)) message.error(e.message)
     } finally {
       setRunning(false)
     }
@@ -145,6 +159,15 @@ export default function StrategyDetail() {
             ),
           },
           {
+            key: 'guide',
+            label: '策略说明',
+            children: (
+              <Card className="panel">
+                <StrategyGuide guide={data.guide} issues={data.guide_issues} />
+              </Card>
+            ),
+          },
+          {
             key: 'version',
             label: <span><HistoryOutlined /> 版本历史</span>,
             children: (
@@ -203,7 +226,7 @@ export default function StrategyDetail() {
         width={620}
       >
         <Form form={form} layout="vertical" initialValues={{
-          _universe: 'demo',
+          _universe: DEFAULT_UNIVERSE,
           _range: [dayjs('2019-01-01'), dayjs()],
           _cash: 1000000,
           _comm: 0.00025,
@@ -212,7 +235,7 @@ export default function StrategyDetail() {
           <Row gutter={12}>
             <Col span={12}>
               <Form.Item name="_universe" label="标的池">
-                <Input />
+                <UniverseSelect />
               </Form.Item>
             </Col>
             <Col span={12}>

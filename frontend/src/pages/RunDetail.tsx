@@ -3,11 +3,12 @@ import CredibilityCard from '../components/CredibilityCard'
 import VerdictCard from '../components/VerdictCard'
 import PositionChart from '../components/PositionChart'
 import { Alert, Button, Card, Col, Descriptions, Input, Modal, Popconfirm, Row, Space, Table, Tabs, Tag, message } from 'antd'
-import { useEffect, useMemo, useState, type ReactNode } from 'react'
+import { useEffect, useMemo, useRef, useState, type ReactNode } from 'react'
 import { Link, useNavigate, useParams } from 'react-router-dom'
-import { api, fmtMoney, fmtNum, fmtPct } from '../api/client'
+import { api, fmtMoney, fmtNum, fmtPct, isAbortError } from '../api/client'
 import { poolName } from '../components/Applicability'
 import Chart from '../components/Chart'
+import EngineApproxTag from '../components/EngineBadge'
 
 const METRICS: [string, string, 'pct' | 'num' | 'int'][] = [
   ['annual_return', '年化收益', 'pct'],
@@ -52,9 +53,15 @@ export default function RunDetail() {
   const [busy, setBusy] = useState<string>('')
   const [shareOpen, setShareOpen] = useState(false)
   const [shares, setShares] = useState<any[]>([])
+  const seqRef = useRef(0)
 
   useEffect(() => {
-    api.run(id).then(setRun).catch((e) => message.error(e.message))
+    const ctrl = new AbortController()
+    const seq = ++seqRef.current
+    api.run(id, ctrl.signal)
+      .then((r) => { if (seq === seqRef.current) setRun(r) })
+      .catch((e) => { if (!isAbortError(e)) message.error(e.message) })
+    return () => ctrl.abort()
   }, [id])
 
   const res = run?.result
@@ -198,6 +205,7 @@ export default function RunDetail() {
             ) : res?.engine ? (
               <Tag style={{ marginLeft: 6 }}>逐日引擎（慢，精确）</Tag>
             ) : null}
+            <span style={{ marginLeft: 6 }}><EngineApproxTag run={run} /></span>
           </div>
         </div>
         <Space>
@@ -228,6 +236,12 @@ export default function RunDetail() {
           {run.applicability.summary ? <> 已知结论：{run.applicability.summary}</> : null}
         </NoteBar>
       ) : null}
+
+      {res?.engine_approximate && (
+        <NoteBar tone="red" title="近似撮合 · 不可用于结论">
+          {res.engine_note || '向量近似撮合：未模拟涨跌停/整手/停牌/量能，仅用于筛苗子，不得作为策略有效性结论。'}
+        </NoteBar>
+      )}
 
       {!isIdx && res?.engine_rules && !res.engine_rules.limit_up_down ? (
         <NoteBar tone="red" title="向量引擎">

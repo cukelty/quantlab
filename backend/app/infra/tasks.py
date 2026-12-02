@@ -102,11 +102,16 @@ class TaskRunner:
         if task_type not in self._handlers:
             raise ValueError(f"未注册的任务类型: {task_type}")
         task_id = uuid.uuid4().hex[:12]
+        # 归属在提交线程里取（任务线程里没有请求上下文）。单机模式为 None。
+        from app.domains.auth import service as auth
+
+        owner = auth.current_user_id()
         with get_db() as db:
             db.execute(
-                """INSERT INTO tasks(id,type,status,progress,message,payload,created_at)
-                   VALUES(?,?,?,?,?,?,?)""",
-                (task_id, task_type, "queued", 0, message, json.dumps(payload, ensure_ascii=False), _now()),
+                """INSERT INTO tasks(id,type,status,progress,message,payload,owner_id,created_at)
+                   VALUES(?,?,?,?,?,?,?,?)""",
+                (task_id, task_type, "queued", 0, message,
+                 json.dumps(payload, ensure_ascii=False), owner, _now()),
             )
         flag = threading.Event()
         with self._lock:
@@ -153,12 +158,18 @@ class TaskRunner:
                 self._cancel_flags.pop(task_id, None)
 
     # ---- 查询 / 取消 ----
-    def get(self, task_id: str) -> dict | None:
+    def get(self, task_id: str, owner: str | None = None, see_all: bool = False) -> dict | None:
+        """owner/see_all：成员只能看自己的任务；管理员或单机模式不限。
+
+        owner=None 且 see_all=False 表示"单机/无账号"，行为与以前一致（不过滤）。
+        """
         with get_db() as db:
             row = db.execute("SELECT * FROM tasks WHERE id=?", (task_id,)).fetchone()
         if not row:
             return None
         d = dict(row)
+        if owner and not see_all and d.get("owner_id") != owner:
+            return None
         for k in ("payload", "result"):
             if d.get(k):
                 try:
@@ -167,12 +178,26 @@ class TaskRunner:
                     pass
         return d
 
-    def list(self, limit: int = 50) -> list[dict]:
+    def list(self, limit: int = 50, owner: str | None = None,
+             see_all: bool = False) -> list[dict]:
+        sql = "SELECT * FROM tasks"
+        args: list = []
+        if owner and not see_all:
+            sql += " WHERE owner_id=?"
+            args.append(owner)
+        sql += " ORDER BY created_at DESC LIMIT ?"
+        args.append(limit)
         with get_db() as db:
-            rows = db.execute("SELECT * FROM tasks ORDER BY created_at DESC LIMIT ?", (limit,)).fetchall()
+            rows = db.execute(sql, args).fetchall()
         return [dict(r) for r in rows]
 
-    def cancel(self, task_id: str) -> bool:
+    def cancel(self, task_id: str, owner: str | None = None, see_all: bool = False) -> bool:
+        """取消任务。看不到的任务一律返回 False，不区分"不存在"和"不是你的"。"""
+        if owner and not see_all:
+            with get_db() as db:
+                row = db.execute("SELECT owner_id FROM tasks WHERE id=?", (task_id,)).fetchone()
+            if not row or row["owner_id"] != owner:
+                return False
         with self._lock:
             flag = self._cancel_flags.get(task_id)
         if flag is None:
@@ -180,18 +205,25 @@ class TaskRunner:
         flag.set()
         return True
 
-    def purge(self, statuses: tuple[str, ...] = ("failed", "cancelled")) -> int:
+    def purge(self, statuses: tuple[str, ...] = ("failed", "cancelled"),
+              owner: str | None = None, see_all: bool = False) -> int:
         """删掉指定状态的历史任务记录。
 
         只允许删已结束的：queued/running 删了会让前端轮询到 404，还会把活着的任务变成孤儿。
+        成员只清自己的；管理员清所有（含 owner 为空的历史记录）。
         """
         allowed = {"success", "failed", "cancelled"}
         targets = tuple(s_ for s_ in statuses if s_ in allowed)
         if not targets:
             return 0
         ph = ",".join("?" * len(targets))
+        sql = f"DELETE FROM tasks WHERE status IN ({ph})"
+        args: list = list(targets)
+        if owner and not see_all:
+            sql += " AND owner_id=?"
+            args.append(owner)
         with get_db() as db:
-            cur = db.execute(f"DELETE FROM tasks WHERE status IN ({ph})", targets)
+            cur = db.execute(sql, args)
             return int(cur.rowcount or 0)
 
     def recover_stale(self) -> None:

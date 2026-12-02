@@ -128,11 +128,16 @@ def create_user(body: UserRequest):
         raise HTTPException(400, str(e)) from e
 
 
-@router.post("/users/{uid}/password", summary="重置密码（管理员或本人）")
+@router.post("/users/{uid}/password", summary="重置密码（管理员）")
 def reset_password(uid: str, body: PasswordRequest):
-    me_ = auth.current_user()
-    if not (auth.is_admin() or (me_ and me_["id"] == uid)):
-        raise HTTPException(403, "需要管理员权限")
+    """只保留管理员语义。
+
+    以前这里允许"本人"调用，且不验旧密码、不清会话：拿到一个已登录会话的人
+    可以直接改密码并继续用旧会话，等于绕过了旧密码这道门。
+    本人改密码走 /api/auth/me/password（验旧密码 + 吊销全部会话）。
+    """
+    if not auth.is_admin():
+        raise HTTPException(403, "需要管理员权限；修改自己的密码请用 /api/auth/me/password")
     auth.set_password(uid, body.password)
     return {"ok": True}
 

@@ -3,7 +3,7 @@ import {
   Alert, Button, Card, Col, Descriptions, Empty, InputNumber, Modal, Row, Select, Space,
   Statistic, Table, Tag, Tooltip, message,
 } from 'antd'
-import { useEffect, useState } from 'react'
+import { useEffect, useRef, useState } from 'react'
 import { api, fmtMoney } from '../api/client'
 
 /**
@@ -24,6 +24,7 @@ export default function Live() {
   const [filling, setFilling] = useState<any>(null)
   const [fillShares, setFillShares] = useState<number>(0)
   const [fillPrice, setFillPrice] = useState<number>(0)
+  const ordersSeqRef = useRef(0)
 
   const loadAudit = async () => {
     const [a, v] = await Promise.all([api.liveAudit(80), api.liveAuditVerify()])
@@ -42,7 +43,10 @@ export default function Live() {
 
   const loadOrders = (id: string) => {
     if (!id) return
-    api.liveOrders(id).then(setOrders).catch(() => {})
+    const seq = ++ordersSeqRef.current
+    api.liveOrders(id)
+      .then((xs) => { if (seq === ordersSeqRef.current) setOrders(xs) })
+      .catch(() => {})
   }
 
   useEffect(() => { loadOrders(accountId) }, [accountId])

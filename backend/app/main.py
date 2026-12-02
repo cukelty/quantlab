@@ -48,6 +48,13 @@ async def lifespan(app: FastAPI):
     settings.ensure_dirs()
     init_db()
     runner.recover_stale()
+    # 过期会话行只增不清会一直堆着；启动时清一次，代价可忽略。
+    try:
+        purged = _auth.purge_expired()
+        if purged:
+            logger.info("清理过期会话 %s 条", purged)
+    except Exception:  # noqa: BLE001 —— 清理失败不该拦住启动
+        logger.warning("清理过期会话失败", exc_info=True)
     seed_defaults()
 
     # 数据源探测要 40–60 秒（baostock 登录超时），启动时就在后台跑掉，

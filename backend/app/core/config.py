@@ -71,7 +71,8 @@ class Settings(BaseSettings):
     # 留出集起点：这段区间只用于最终验证，回测用到它会在结果里标记"已污染"
     holdout_start: str = "2026-01-01"
 
-    # 标的数超过该阈值时，auto 模式改用向量化引擎
+    # 向量引擎阈值已停用：auto 一律走逐日引擎（loop）。
+    # 保留配置项只为兼容老 .env，不再参与引擎选择 —— 见 service._pick_engine。
     vector_engine_threshold: int = 300
 
     # ---- 策略版本 ----

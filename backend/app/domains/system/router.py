@@ -21,6 +21,17 @@ from app.infra.tasks import runner
 router = APIRouter(prefix="/api/system", tags=["系统"])
 
 
+def _task_scope() -> tuple[str | None, bool]:
+    """当前会话的任务可见范围：单机为 (None, False)；成员 (uid, False)；管理员 (uid, True)。"""
+    return auth.current_user_id(), auth.is_admin()
+
+
+def _require_admin(action: str) -> None:
+    """写数据/触发外部拉取的端点必须管理员（单机模式没有账号，自动放行）。"""
+    if auth.auth_required() and not auth.is_admin():
+        raise HTTPException(403, f"{action}需要管理员权限")
+
+
 @router.get("/health", summary="健康检查")
 def health():
     return {"status": "ok", "app": settings.app_name, "version": settings.app_version}
@@ -35,7 +46,8 @@ def config():
         "default_provider": settings.default_provider,
         "cost": CostConfig.from_settings().to_dict(),
         "task_types": runner.handlers(),
-        "data_dir": str(settings.data_dir),
+        # 绝对路径会暴露服务器目录结构；需要排障时看日志，不从接口给
+        "data_dir": settings.data_dir.name,
     }
 
 
@@ -49,7 +61,7 @@ def jobs():
                        "universe": settings.daily_universe}}
 
 
-@router.post("/jobs/run", summary="手动触发日终任务（排障/补跑用）")
+@router.post("/jobs/run", summary="手动触发日终任务（管理员；排障/补跑用）")
 def run_job(force: bool = True, universe: str | None = None, background: bool = False):
     """默认同步跑完返回结果；`background=true` 立刻返回、结果看 GET /jobs。
 
@@ -58,6 +70,7 @@ def run_job(force: bool = True, universe: str | None = None, background: bool = 
     """
     from app.infra import scheduler
 
+    _require_admin("触发日终任务")
     if background:
         if scheduler.is_running():
             return {"started": False, "reason": "日终任务正在运行中，稍后看结果即可"}
@@ -96,12 +109,15 @@ def dashboard():
 def tasks(limit: int = 50):
     # 列表只给状态：result 是整份回测结果，30 条加起来几十 KB，
     # 前端每 4 秒轮询一次纯属浪费。要明细请走 /tasks/{id}。
-    return [{k: v for k, v in r.items() if k not in ("result", "payload")} for r in runner.list(limit)]
+    owner, see_all = _task_scope()
+    rows = runner.list(max(1, min(int(limit), 200)), owner=owner, see_all=see_all)
+    return [{k: v for k, v in r.items() if k not in ("result", "payload")} for r in rows]
 
 
 @router.get("/tasks/{task_id}", summary="任务详情（前端轮询用）")
 def task(task_id: str):
-    t = runner.get(task_id)
+    owner, see_all = _task_scope()
+    t = runner.get(task_id, owner=owner, see_all=see_all)
     if not t:
         raise HTTPException(404, "任务不存在")
     return t
@@ -109,14 +125,19 @@ def task(task_id: str):
 
 @router.post("/tasks/{task_id}/cancel", summary="取消任务")
 def cancel(task_id: str):
-    return {"cancelled": runner.cancel(task_id)}
+    owner, see_all = _task_scope()
+    return {"cancelled": runner.cancel(task_id, owner=owner, see_all=see_all)}
 
 
 @router.delete("/tasks", summary="清理已结束的历史任务")
 def purge_tasks(status: str = "failed,cancelled"):
-    """默认只清失败/取消的记录；success 要显式指定（回测历史仍是证据，别手滑清空）。"""
+    """默认只清失败/取消的记录；success 要显式指定（回测历史仍是证据，别手滑清空）。
+
+    成员只清自己的；管理员清所有。
+    """
     wanted = tuple(x.strip() for x in status.split(",") if x.strip())
-    removed = runner.purge(wanted)
+    owner, see_all = _task_scope()
+    removed = runner.purge(wanted, owner=owner, see_all=see_all)
     return {"removed": removed, "statuses": [x for x in wanted if x in ("success", "failed", "cancelled")]}
 
 

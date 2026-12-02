@@ -11,12 +11,14 @@ router = APIRouter(prefix="/api/factors", tags=["因子分析"])
 
 class AnalyzeRequest(BaseModel):
     factor: str = "mom_20"
-    factors: list[str] | None = Field(None, description="多因子等权合成，传入后忽略 factor")
+    factors: list[str] | None = Field(None, max_length=20, description="多因子等权合成，传入后忽略 factor")
     universe: str = "demo"
     start: str = "2019-01-01"
     end: str | None = None
-    horizon: int = 5
-    groups: int = 5
+    # 边界写进 schema：horizon/groups 越界以前会在 qcut/range 里抛 500，
+    # 参数错误应该是 400，不是"服务器炸了"。
+    horizon: int = Field(5, ge=1, le=60)
+    groups: int = Field(5, ge=2, le=20)
     params: dict = Field(default_factory=dict)
 
 

@@ -117,6 +117,10 @@ def create_user(username: str, password: str, role: str = "member",
                 "UPDATE paper_accounts SET owner_id=? WHERE owner_id IS NULL OR owner_id='local'",
                 (uid,),
             )
+            # 任务与实验同理：任务 payload/result、实验备注都是研究内容，
+            # 老记录（owner 为空）归首个管理员，成员看不到。
+            db.execute("UPDATE tasks SET owner_id=? WHERE owner_id IS NULL", (uid,))
+            db.execute("UPDATE experiments SET owner_id=? WHERE owner_id IS NULL", (uid,))
     return {"id": uid, "username": username, "role": role,
             "display_name": display_name or username}
 
@@ -178,10 +182,20 @@ def change_password(uid: str, old_password: str, new_password: str) -> None:
         db.execute("DELETE FROM sessions WHERE user_id=?", (uid,))
 
 
-def set_password(uid: str, password: str) -> None:
+def set_password(uid: str, password: str, revoke_sessions: bool = True) -> None:
+    """管理员重置密码。
+
+    重置后必须吊销该用户的全部会话：否则管理员"帮他改回密码"之后，
+    之前拿到会话的人仍然在线 —— 重置就只是改了下次登录的密码而已。
+    """
+    if not password or len(password) < 6:
+        raise ValueError("新密码至少 6 位")
     with get_db() as db:
         db.execute("UPDATE users SET password_hash=? WHERE id=?",
                    (hash_password(password), uid))
+    if revoke_sessions:
+        with get_db() as db:
+            db.execute("DELETE FROM sessions WHERE user_id=?", (uid,))
 
 
 def delete_user(uid: str) -> None:

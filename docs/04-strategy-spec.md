@@ -87,6 +87,32 @@ ctx.rebalance_dates("daily"|"weekly"|"monthly")  # 调仓日索引
 | `multi_factor` | 动量 + 反转 + 低波 zscore 打分 | 多因子的入门版本 |
 | `rsi_reversal` | RSI 超卖反转 | 均值回归类 |
 
+## 5.1 中文说明书（`guide` 段，新策略必填）
+
+第二个评审轮之后，`meta.json` 多了一个 `guide` 段——**策略要能自己讲清楚自己**，
+而不是把"这策略为什么可能有用"散落在 docs 里：
+
+```json
+"guide": {
+  "thesis": "一句话收益来源：赚的是什么钱、谁在亏这笔钱",
+  "logic": "信号怎么算、什么时候调仓、边界怎么处理",
+  "params": {"lookback": "这个参数调大调小分别改变什么", "...": "..."},
+  "works_when": "什么区制 / 什么池子 / 什么流动性环境下应该有效",
+  "fails_when": "什么情况下会失效，历史上失效的样子",
+  "risks": "换手与成本、容量、集中度、数据依赖等具体风险"
+}
+```
+
+规则（`app/domains/strategy/guide.py` 强制，`scripts/audit/contract_check.py` 会跑）：
+
+1. `params` 的键必须与 `params_schema.properties` **完全一致**——多一个少一个都报错。
+   这条是为了防止"说明里写了 `window`、schema 里叫 `ma_window`"这种对不上的情况。
+2. 每个字段有最小长度校验，`"待补充"` 这类占位过不了。
+3. 前端策略详情页有独立「策略说明」tab，缺 guide 的策略在列表里标「缺少说明」，
+   `guide_issues` 会在详情页红字列出。
+
+18 个策略的完整说明书见 `docs/40-strategy-guide.md`。
+
 ## 6. 版本管理
 
 - 前端保存代码 → 后端 `compile()` 语法检查 → 写文件 → `git add backend/strategies/<id>` → `git commit`

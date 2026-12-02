@@ -124,7 +124,9 @@ def walk_forward(panel: dict[str, pd.DataFrame], symbols: list[str],
             "test_return": r.metrics.get("annual_return"),
             "test_sharpe": r.metrics.get("sharpe"),
             "test_maxdd": r.metrics.get("max_drawdown"),
-            "test_turnover": r.metrics.get("turnover"),
+            # 指标字典里的键是 annual_turnover；写成 turnover 会永远是 None，
+            # 前端"样本外换手"那一格因此长期空白。
+            "test_turnover": r.metrics.get("annual_turnover"),
             "degradation": round(
                 (r.metrics.get("sharpe") or 0) - best["score"], 3) if objective == "sharpe" else None,
         })

@@ -3,9 +3,10 @@ import {
   Alert, Button, Card, Col, DatePicker, Form, InputNumber, Row, Select, Space, Statistic, Table, Tag, message,
 } from 'antd'
 import dayjs from 'dayjs'
-import { useEffect, useMemo, useState } from 'react'
-import { api, fmtNum, fmtPct } from '../api/client'
+import { useEffect, useMemo, useRef, useState } from 'react'
+import { api, fmtNum, fmtPct, isAbortError } from '../api/client'
 import Chart from '../components/Chart'
+import UniverseSelect, { DEFAULT_UNIVERSE } from '../components/UniverseSelect'
 
 /**
  * 因子实验室：验证"这个信号本身有没有预测力"。
@@ -16,6 +17,7 @@ export default function FactorLab() {
   const [result, setResult] = useState<any>(null)
   const [loading, setLoading] = useState(false)
   const [form] = Form.useForm()
+  const seqRef = useRef(0)
 
   useEffect(() => {
     api.factors().then((d) => {
@@ -26,6 +28,7 @@ export default function FactorLab() {
         range: [dayjs('2019-01-01'), dayjs()],
         horizon: 5,
         groups: 5,
+        universe: DEFAULT_UNIVERSE,
       })
     })
   }, [])
@@ -34,6 +37,7 @@ export default function FactorLab() {
 
   const submit = async () => {
     const v = await form.validateFields()
+    const seq = ++seqRef.current
     setLoading(true)
     try {
       const r = await api.analyzeFactor({
@@ -43,11 +47,11 @@ export default function FactorLab() {
         end: v.range[1].format('YYYY-MM-DD'),
         horizon: v.horizon,
         groups: v.groups,
-        universe: 'demo',
+        universe: v.universe || DEFAULT_UNIVERSE,
       })
-      setResult(r)
+      if (seq === seqRef.current) setResult(r)
     } catch (e: any) {
-      message.error(e.message)
+      if (!isAbortError(e)) message.error(e.message)
     } finally {
       setLoading(false)
     }
@@ -244,6 +248,9 @@ export default function FactorLab() {
                   </Form.Item>
                 </Col>
               </Row>
+              <Form.Item name="universe" label="标的池">
+                <UniverseSelect />
+              </Form.Item>
               <Row gutter={12}>
                 <Col span={14}>
                   <Form.Item name="range" label="区间">

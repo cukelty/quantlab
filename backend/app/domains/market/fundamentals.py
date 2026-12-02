@@ -8,12 +8,12 @@
 本模块用东财「业绩报表」（`stock_yjbb_em`，按报告期一次返回全市场，
 自带「最新公告日期」）作为数据源：
 - 每行落成 (symbol, report_period, announce_date, item, value)
-- 读取时只认 announce_date <= 当日 的记录，并且取"最近一次公布"的值
+- **读取时不认 announce_date**，统一按法定披露截止日作为可见起点（见 `_known_dates`）：
+  该字段在历史季度上系统性错位，用它会把信号推迟一年以上，也不利于跨模块口径统一。
 
 代价与取舍：
-- 「最新公告日期」是该报告期**最后一次**公告的日期（可能含更正），
-  用它当可见起点偏保守（宁可晚知道），这对回测是安全方向。
-- 免费源只给得到摘要级指标（EPS/ROE/增速/毛利率等），拿不到三张表明细。
+- 免费源只给得到摘要级指标（EPS/ROE/增速/毛利率等），拿不到三张表明细；
+- 按截止日"看到"数据最多晚 4 个月（保守方向，不可能前视）。
 """
 from __future__ import annotations
 
@@ -158,7 +158,37 @@ def status() -> dict:
         "items": {r["item"]: int(r["n"]) for r in per_item},
         "item_labels": ITEM_LABELS,
         "source": SOURCE,
+        # 口径写进接口：回测与归因都用法定截止日，不用表里的 announce_date
+        "pit_rule": "按法定披露截止日可见（Q1 04-30 / H1 08-31 / Q3 10-31 / 年报次年 04-30）",
     }
+
+
+def _known_dates(report_period: pd.Series, announce: pd.Series) -> pd.Series:
+    """报告期 -> 法定披露截止日（"市场一定已经看到"的那天）。
+
+    刻意**不用** announce_date：本库的它有两类脏值——
+    1) 整体晚一年（实测 600519 2019Q1 的 EPS 记到 2020-04-28，那是 2019 年报的日子）；
+    2) 等于同步日期（最新一期的 announce_date 全是同步当天）。
+    直接用它当可见起点，财务信号会被推迟 12~16 个月，而且与归因面板
+    （factor.fundamentals 用截止日）口径不一致：同一信号两条链路两个数。
+
+    规则（A 股法定披露截止日）：
+      Q1 → 当年 04-30；半年报 → 当年 08-31；Q3 → 当年 10-31；年报 → 次年 04-30。
+    真实公告日一定不晚于截止日，所以按截止日"看到"数据不会前视，
+    代价是最多晚 4 个月（保守方向）。
+    """
+    rp = pd.to_datetime(report_period, format="%Y%m%d", errors="coerce")
+    year = rp.dt.year
+    month = rp.dt.month
+    ys = year.astype("Int64").astype(str)
+    known = pd.Series(pd.NaT, index=rp.index, dtype="datetime64[ns]")
+    known = known.where(~(month == 3), pd.to_datetime(ys + "-04-30", errors="coerce"))
+    known = known.where(~(month == 6), pd.to_datetime(ys + "-08-31", errors="coerce"))
+    known = known.where(~(month == 9), pd.to_datetime(ys + "-10-31", errors="coerce"))
+    # 年报：截止日是次年 4 月 30
+    known = known.where(~(month == 12),
+                        pd.to_datetime((year + 1).astype("Int64").astype(str) + "-04-30", errors="coerce"))
+    return known
 
 
 def as_of(item: str, symbols: list[str], dates: pd.DatetimeIndex) -> pd.DataFrame:
@@ -172,7 +202,7 @@ def as_of(item: str, symbols: list[str], dates: pd.DatetimeIndex) -> pd.DataFram
     placeholders = ",".join("?" for _ in symbols)
     with get_db() as db:
         rows = db.execute(
-            f"""SELECT symbol, announce_date, value FROM fundamentals
+            f"""SELECT symbol, report_period, announce_date, value FROM fundamentals
                 WHERE market=? AND item=? AND symbol IN ({placeholders})
                 ORDER BY announce_date""",
             [MARKET, item, *symbols],
@@ -181,8 +211,9 @@ def as_of(item: str, symbols: list[str], dates: pd.DatetimeIndex) -> pd.DataFram
         return pd.DataFrame(index=dates, columns=symbols, dtype="float64")
 
     raw = pd.DataFrame([dict(r) for r in rows])
-    raw["announce_date"] = pd.to_datetime(raw["announce_date"])
-    wide = raw.pivot_table(index="announce_date", columns="symbol",
+    raw["known_date"] = _known_dates(raw["report_period"], raw["announce_date"])
+    raw = raw.dropna(subset=["known_date"])
+    wide = raw.pivot_table(index="known_date", columns="symbol",
                            values="value", aggfunc="last").sort_index()
 
     idx = dates.union(wide.index).sort_values()
@@ -195,14 +226,23 @@ def attach(panel: dict[str, pd.DataFrame], items: list[str], symbols: list[str])
 
     只传策略显式声明的字段（meta.json 的 `fundamentals`），
     没人用的字段不查库 —— 300 只 × 8 年 × 9 个指标没必要全搬。
+
+    **掩码**：财务数据必须遮到"这只股票当天有行情"为止。
+    源数据会给新股回填早年报表（实测 600930 于 2025 年上市，但 2020 年就有
+    报告期记录），不遮的话策略会在 2020 年就把它选进组合 —— 一只还不存在的
+    股票。这也是前缀不变性 DIFF 的真实来源：窗口一长，多出来的新股就会
+    挤掉老票的排名。
     """
     if not items:
         return panel
     dates = panel["open"].index
+    live = panel["open"].notna()
     out = dict(panel)
     for item in items:
         if item not in ITEMS:
             logger.warning("未知财务字段 %s，已跳过", item)
             continue
-        out[f"fund_{item}"] = as_of(item, symbols, dates)
+        fund = as_of(item, symbols, dates)
+        # 只保留"当天有行情"的格子；停牌/未上市/已退市一律 NaN
+        out[f"fund_{item}"] = fund.where(live.reindex(columns=fund.columns, fill_value=False))
     return out

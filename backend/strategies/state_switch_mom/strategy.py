@@ -58,7 +58,9 @@ class Strategy:
         prev = state.shift(1)
         flip = state.ne(prev) & state.notna() & prev.notna()
 
-        mom = px.pct_change(lookback)
+        # fill_method=None：停牌缺口就该是 NaN，不能前向填充。
+        # 默认的 pad 会把"跨停牌的价格变化"抹成 0，和库里其它策略口径不一致。
+        mom = px.pct_change(lookback, fill_method=None)
         # 起点：状态和动量都第一次可用的那天。早于它的日子没法判断，
         # 也不能假装"空仓"——那是把预热期算成了策略决策。
         ready = state.notna() & mom.notna().any(axis=1)

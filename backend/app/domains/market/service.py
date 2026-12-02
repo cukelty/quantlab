@@ -232,8 +232,10 @@ def overview() -> dict:
     }
 
 
-def bars(symbol: str, start: str, end: str) -> list[dict]:
-    return storage.bars_for_chart(symbol, start or "1990-01-01", end or date.today().isoformat())
+def bars(symbol: str, start: str, end: str, market: str = "cn", freq: str = "1d") -> list[dict]:
+    """单标的 K 线。market/freq/symbol 会被拼进文件路径，storage 层做白名单校验。"""
+    return storage.bars_for_chart(symbol, start or "1990-01-01",
+                                  end or date.today().isoformat(), market=market, freq=freq)
 
 
 def latest_date() -> str | None:

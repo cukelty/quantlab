@@ -76,8 +76,11 @@ export default function StrategyCenter() {
               </div>
               <div className="ql-mono" style={{ color: '#62718f', fontSize: 12, margin: '4px 0 8px' }}>{s.id}</div>
               <div style={{ color: '#93a3c2', fontSize: 12.5, minHeight: 36, lineHeight: 1.6 }}>
-                {s.description || '—'}
+                {s.thesis || '缺少说明'}
               </div>
+              {s.description && s.thesis && (
+                <div style={{ color: '#62718f', fontSize: 11.5, lineHeight: 1.5, marginTop: 2 }}>{s.description}</div>
+              )}
               <div style={{ marginTop: 10, display: 'flex', gap: 6, flexWrap: 'wrap' }}>
                 <ApplicabilityTag app={s.applicability} />
                 {(s.tags || []).map((t: string) => (

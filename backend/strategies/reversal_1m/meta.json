@@ -5,7 +5,10 @@
   "market": "cn",
   "freq": "1d",
   "author": "system",
-  "tags": ["factor", "reversal"],
+  "tags": [
+    "factor",
+    "reversal"
+  ],
   "applicability": {
     "verdict": "negative",
     "pools": [
@@ -27,13 +30,62 @@
   "params_schema": {
     "type": "object",
     "properties": {
-      "lookback": {"type": "integer", "title": "回看天数", "default": 20, "minimum": 3, "maximum": 120},
-      "top_n": {"type": "integer", "title": "持仓只数", "default": 10, "minimum": 1, "maximum": 50},
-      "min_amount": {"type": "number", "title": "日均成交额下限（元）", "default": 30000000, "description": "默认 3000 万。设成 0 可以看『不过滤流动性』的原始效应有多强，用来判断这个异象是不是只活在小票里"},
-      "rebalance": {"type": "string", "title": "调仓频率", "default": "monthly", "enum": ["daily", "weekly", "monthly"]}
+      "lookback": {
+        "type": "integer",
+        "title": "回看天数",
+        "default": 20,
+        "minimum": 3,
+        "maximum": 120
+      },
+      "top_n": {
+        "type": "integer",
+        "title": "持仓只数",
+        "default": 10,
+        "minimum": 1,
+        "maximum": 50
+      },
+      "min_amount": {
+        "type": "number",
+        "title": "日均成交额下限（元）",
+        "default": 30000000,
+        "description": "默认 3000 万。设成 0 可以看『不过滤流动性』的原始效应有多强，用来判断这个异象是不是只活在小票里"
+      },
+      "rebalance": {
+        "type": "string",
+        "title": "调仓频率",
+        "default": "monthly",
+        "enum": [
+          "daily",
+          "weekly",
+          "monthly"
+        ]
+      }
     },
-    "required": ["lookback", "top_n", "rebalance"]
+    "required": [
+      "lookback",
+      "top_n",
+      "rebalance"
+    ]
   },
   "created_at": "2026-12-02T21:00:00",
-  "updated_at": "2026-12-02T21:00:00"
+  "updated_at": "2026-12-02T21:00:00",
+  "guide": {
+    "thesis": "买过去 N 日跌得最多的一批，赚短期过度反应后的反弹钱。",
+    "logic": "信号 = −close_adj.pct_change(lookback)，跌得越多分数越高；可叠加 n 日日均成交额下限过滤低流动性票；调仓日截面降序取前 top_n。逻辑是散户占比高的市场里，一个月内的恐慌抛售容易超调，随后出现均值回归。",
+    "params": {
+      "lookback": "回看交易日数；调大对应更慢的反转、信号更稳，调小贴近超短期噪声；边界 3~120 日，默认 20。",
+      "top_n": "持仓只数；调大分散、调小集中；边界 1~50，默认 10。",
+      "min_amount": "日均成交额下限（元）；调大排掉更多小票、效应更干净但样本变少，设 0 可看未过滤的原始效应；默认 3000 万。",
+      "rebalance": "调仓频率；monthly 与一月反转周期匹配，daily 换手最高；只能取 daily/weekly/monthly。"
+    },
+    "works_when": "hs300 年化 13.64%、夏普 0.442、回撤 −37.34%；zz500 快照上年化 18.40%、夏普 0.554、回撤 −52.10%（docs/32）。超额收益口径上与状态切换动量相关为 −0.073，是库里少有的负相关分散器。",
+    "fails_when": "hs300 跑输同池等权 3.53pp；zz500 的 +5.25% 超额在剔除后上市成分后只剩 +0.21%，alpha 主要来自幸存者偏差；年换手 22.35~22.95 倍，费用吃掉约 5.78%/年，3 倍成本超额即归零（docs/31/32）。",
+    "risks": "换手极高、成本敏感；反转票多为弱势股，退市/ST/停牌风险高；流动性过滤之外的小票收益不可交易；样本外与跨池不稳定；快照成分带来 ±5pp 噪声。",
+    "evidence": [
+      "docs/32",
+      "docs/33",
+      "run:ed62583d2def11bc",
+      "run:260b70b479bb2511"
+    ]
+  }
 }

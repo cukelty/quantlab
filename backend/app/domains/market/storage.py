@@ -13,15 +13,36 @@ import json
 import hashlib
 from pathlib import Path
 
+import re
+
 import duckdb
 import pandas as pd
 
 from app.core.config import settings
 from app.infra.db import get_db
 
+# 这三个值会拼进文件路径，必须是白名单而不是"转义"。
+# 之前 /api/market/bars?symbol=../../../../outside/evil 可以读到 bars 目录外的 parquet。
+MARKET_RE = re.compile(r"^[a-z]{2,8}$")
+FREQ_RE = re.compile(r"^[a-z0-9]{1,6}$")
+SYMBOL_RE = re.compile(r"^[0-9A-Za-z.\-]{1,16}$")
+
+
+def _check_component(kind: str, value: str, pattern: re.Pattern) -> str:
+    if not isinstance(value, str) or not pattern.fullmatch(value):
+        raise ValueError(f"非法的 {kind}: {value!r}")
+    return value
+
 
 def bars_path(market: str, freq: str, symbol: str) -> Path:
-    p = settings.bars_dir / f"market={market}" / f"freq={freq}" / f"{symbol}.parquet"
+    _check_component("market", market, MARKET_RE)
+    _check_component("freq", freq, FREQ_RE)
+    _check_component("symbol", symbol, SYMBOL_RE)
+    root = settings.bars_dir.resolve()
+    p = root / f"market={market}" / f"freq={freq}" / f"{symbol}.parquet"
+    # 双保险：即使白名单出现漏洞，解析后的路径也必须还在 bars 目录里。
+    if not p.resolve().is_relative_to(root):
+        raise ValueError(f"非法的数据路径: {p}")
     p.parent.mkdir(parents=True, exist_ok=True)
     return p
 

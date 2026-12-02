@@ -5,7 +5,10 @@
   "market": "cn",
   "freq": "1d",
   "author": "system",
-  "tags": ["template", "factor"],
+  "tags": [
+    "template",
+    "factor"
+  ],
   "applicability": {
     "verdict": "negative",
     "pools": [
@@ -19,13 +22,61 @@
   "params_schema": {
     "type": "object",
     "properties": {
-      "window": {"type": "integer", "title": "波动率窗口（日）", "default": 60, "minimum": 10, "maximum": 250},
-      "top_n": {"type": "integer", "title": "持仓只数", "default": 10, "minimum": 1, "maximum": 50},
-      "rebalance": {"type": "string", "title": "调仓频率", "default": "monthly", "enum": ["daily", "weekly", "monthly"]},
-      "min_days": {"type": "integer", "title": "最少有效样本天数", "default": 40, "minimum": 10, "maximum": 200}
+      "window": {
+        "type": "integer",
+        "title": "波动率窗口（日）",
+        "default": 60,
+        "minimum": 10,
+        "maximum": 250
+      },
+      "top_n": {
+        "type": "integer",
+        "title": "持仓只数",
+        "default": 10,
+        "minimum": 1,
+        "maximum": 50
+      },
+      "rebalance": {
+        "type": "string",
+        "title": "调仓频率",
+        "default": "monthly",
+        "enum": [
+          "daily",
+          "weekly",
+          "monthly"
+        ]
+      },
+      "min_days": {
+        "type": "integer",
+        "title": "最少有效样本天数",
+        "default": 40,
+        "minimum": 10,
+        "maximum": 200
+      }
     },
-    "required": ["window", "top_n", "rebalance"]
+    "required": [
+      "window",
+      "top_n",
+      "rebalance"
+    ]
   },
   "created_at": "2026-12-01T10:00:00",
-  "updated_at": "2026-12-01T10:00:00"
+  "updated_at": "2026-12-01T10:00:00",
+  "guide": {
+    "thesis": "买过去波动最低的一批，赌低波异象带来更稳的风险调整收益。",
+    "logic": "信号 = 日收益 rolling(window, min_periods=min_days).std()，波动越低分越高，调仓日升序取前 top_n。经典低波异象认为低波动票被低估、风险调整后收益更优；本库实测方向与该假设相反。",
+    "params": {
+      "window": "波动率回看窗口（日）；调大更平滑、反应慢，调小更敏感、噪声大；边界 10~250，默认 60。",
+      "top_n": "持仓只数；调大分散、调小集中；边界 1~50，默认 10。",
+      "rebalance": "调仓频率；只能取 daily/weekly/monthly，默认 monthly。",
+      "min_days": "最少有效样本天数；低于该天数的格子不参与排名；调大要求更长历史、样本更少，边界 10~200，默认 40。"
+    },
+    "works_when": "未在本库任何池子验证出正向效果；docs/25 仅记录其作为对照因子的分层结果，不构成适用证据。",
+    "fails_when": "hs300 反向：波动最低组每年少赚 13.25%（t=−3.80，docs/25）；docs/33 判 negative。",
+    "risks": "低波股常是冷门价值股，价值陷阱风险；纯历史波动不代表未来风险；截面排序在大盘股池里区分度低；无基本面支撑，回撤保护未被实测。",
+    "evidence": [
+      "docs/25",
+      "docs/33"
+    ]
+  }
 }

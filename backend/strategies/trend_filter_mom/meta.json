@@ -5,7 +5,10 @@
   "market": "cn",
   "freq": "1d",
   "author": "system",
-  "tags": ["template", "timing"],
+  "tags": [
+    "template",
+    "timing"
+  ],
   "applicability": {
     "verdict": "negative",
     "pools": [
@@ -19,13 +22,61 @@
   "params_schema": {
     "type": "object",
     "properties": {
-      "lookback": {"type": "integer", "title": "动量回看（日）", "default": 60, "minimum": 10, "maximum": 250},
-      "top_n": {"type": "integer", "title": "持仓只数", "default": 10, "minimum": 1, "maximum": 50},
-      "ma_window": {"type": "integer", "title": "择时均线（日）", "default": 60, "minimum": 10, "maximum": 250},
-      "rebalance": {"type": "string", "title": "调仓频率", "default": "weekly", "enum": ["daily", "weekly", "monthly"]}
+      "lookback": {
+        "type": "integer",
+        "title": "动量回看（日）",
+        "default": 60,
+        "minimum": 10,
+        "maximum": 250
+      },
+      "top_n": {
+        "type": "integer",
+        "title": "持仓只数",
+        "default": 10,
+        "minimum": 1,
+        "maximum": 50
+      },
+      "ma_window": {
+        "type": "integer",
+        "title": "择时均线（日）",
+        "default": 60,
+        "minimum": 10,
+        "maximum": 250
+      },
+      "rebalance": {
+        "type": "string",
+        "title": "调仓频率",
+        "default": "weekly",
+        "enum": [
+          "daily",
+          "weekly",
+          "monthly"
+        ]
+      }
     },
-    "required": ["lookback", "top_n", "ma_window", "rebalance"]
+    "required": [
+      "lookback",
+      "top_n",
+      "ma_window",
+      "rebalance"
+    ]
   },
   "created_at": "2026-12-01T10:00:00",
-  "updated_at": "2026-12-01T10:00:00"
+  "updated_at": "2026-12-01T10:00:00",
+  "guide": {
+    "thesis": "池子等权净值站上长期均线才持动量前 N，跌破就整体空仓。",
+    "logic": "pool=全池日收益等权均值累乘净值；ma=pool.rolling(ma_window, min_periods=10).mean()，regime=pool>ma；截面层在允许持仓时买 lookback 日动量前 top_n，择时关闭日整列置 False（空仓）。时序择时加截面动量两层结构。",
+    "params": {
+      "lookback": "动量回看（日）；边界 10~250，默认 60。",
+      "top_n": "持仓只数；边界 1~50，默认 10。",
+      "ma_window": "择时均线（日）；边界 10~250，默认 60。",
+      "rebalance": "调仓频率；只能取 daily/weekly/monthly，默认 weekly。"
+    },
+    "works_when": "未测出净正超额；择时层在深跌段确实压低过回撤，这是它唯一被观察到的作用。",
+    "fails_when": "hs300 上趋势过滤同时降低回撤和收益，净超额为负（docs/33）；判 negative。",
+    "risks": "择时信号用池子自身净值，小样本下均线不稳；反弹初期空仓踏空；仍是动量同源；择时与选股贡献未剥离。",
+    "evidence": [
+      "docs/33"
+    ]
+  }
 }

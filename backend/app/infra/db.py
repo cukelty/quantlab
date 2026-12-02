@@ -193,6 +193,7 @@ CREATE TABLE IF NOT EXISTS tasks (
     payload     TEXT,
     result      TEXT,
     error       TEXT,
+    owner_id    TEXT,            -- 归属：成员只能看/取消自己的任务；系统任务为 NULL
     created_at  TEXT,
     started_at  TEXT,
     finished_at TEXT
@@ -224,6 +225,7 @@ CREATE TABLE IF NOT EXISTS experiments (
     name        TEXT,
     note        TEXT,
     run_ids     TEXT,
+    owner_id    TEXT,            -- 归属：成员只看自己的；老记录迁移后归首个管理员
     created_at  TEXT
 );
 
@@ -287,6 +289,18 @@ def _migrate(conn: sqlite3.Connection) -> None:
     paper_cols = {r["name"] for r in conn.execute("PRAGMA table_info(paper_accounts)").fetchall()}
     if "owner_id" not in paper_cols:
         conn.execute("ALTER TABLE paper_accounts ADD COLUMN owner_id TEXT")
+
+    # 任务与实验也要有归属：任务 payload/result 含策略参数与整份回测结果，
+    # 实验记忆里存着研究备注与他人 run_id；没有归属等于全员可见。
+    task_cols = {r["name"] for r in conn.execute("PRAGMA table_info(tasks)").fetchall()}
+    if "owner_id" not in task_cols:
+        conn.execute("ALTER TABLE tasks ADD COLUMN owner_id TEXT")
+    # 索引必须放在补列之后：老库里 SCHEMA 的 CREATE TABLE 是 no-op，
+    # 直接在 SCHEMA 里建索引会因为"列还不存在"启动失败（踩过一次）。
+    conn.execute("CREATE INDEX IF NOT EXISTS idx_tasks_owner ON tasks(owner_id, created_at DESC)")
+    exp_cols = {r["name"] for r in conn.execute("PRAGMA table_info(experiments)").fetchall()}
+    if "owner_id" not in exp_cols:
+        conn.execute("ALTER TABLE experiments ADD COLUMN owner_id TEXT")
 
 
 @contextmanager

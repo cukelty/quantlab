@@ -1,6 +1,6 @@
 import { ApiOutlined, BookOutlined, GithubOutlined, IdcardOutlined, InfoCircleOutlined, LockOutlined, SyncOutlined } from '@ant-design/icons'
 import { Alert, Button, Card, Descriptions, Form, Input, Modal, Popconfirm, Progress, Select, Space, Table, Tag, Typography, message } from 'antd'
-import { useEffect, useState } from 'react'
+import { useEffect, useRef, useState } from 'react'
 import { api, auth } from '../api/client'
 import GuideDrawer from '../components/GuideDrawer'
 
@@ -59,6 +59,10 @@ export default function Settings() {
   const [pwForm] = Form.useForm()
   const [resetUid, setResetUid] = useState<string | null>(null)
   const [profileForm] = Form.useForm()
+  const timersRef = useRef<number[]>([])
+  useEffect(() => () => {
+    timersRef.current.forEach((t) => { clearInterval(t); clearTimeout(t) })
+  }, [])
 
   useEffect(() => {
     if (me?.authenticated) profileForm.setFieldsValue({ display_name: me.display_name })
@@ -177,11 +181,12 @@ export default function Settings() {
               message.success('已开始，跑完这里会自动刷新')
               // 全市场拉数是分钟级的，后台跑、这边每 5 秒看一眼，最多 2 分钟
               let tries = 0
-              const timer = setInterval(async () => {
+              const timer = window.setInterval(async () => {
                 tries += 1
                 await loadJobs()
-                if (tries >= 24) { clearInterval(timer); setBusy(false) }
+                if (tries >= 24) { window.clearInterval(timer); setBusy(false) }
               }, 5000)
+              timersRef.current.push(timer)
             } catch (e: any) { message.error(e.message); setBusy(false) }
           }}>立即补跑一次</Button>
           <span style={{ color: '#5d6c8a', fontSize: 12 }}>后台执行、不卡页面；同一天已成功过的会自动跳过。</span>
@@ -248,7 +253,8 @@ export default function Settings() {
                 <Button size="small" type="text" danger onClick={async () => {
                   const r = await api.cancelTask(t.id)
                   message.success(r.cancelled ? '已发取消信号，会在下一个检查点停下' : '任务已结束，无需取消')
-                  setTimeout(loadTasks, 600)
+                  const timer = window.setTimeout(loadTasks, 600)
+                  timersRef.current.push(timer)
                 }}>取消</Button>
               ) : null,
             },

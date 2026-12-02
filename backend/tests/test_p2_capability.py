@@ -71,12 +71,17 @@ def test_vector_engine_never_leverages():
 
 
 def test_engine_auto_selection():
+    """auto 一律 loop：大池也不再"自动降级成近似撮合"。
+
+    以前 300 只以上会切 vector，而 vector 不判涨跌停/整手/停牌/量能 ——
+    用它的数字给策略定"有效/无效"，等于把不可成交的收益算进净值。
+    """
     from app.domains.backtest.service import _pick_engine
 
     assert _pick_engine(None, 30) == "loop"
-    assert _pick_engine(None, 5000) == "vector"
+    assert _pick_engine(None, 5000) == "loop"
     assert _pick_engine("loop", 5000) == "loop"
-    assert _pick_engine("vector", 10) == "vector"
+    assert _pick_engine("vector", 10) == "vector"       # 显式请求仍可用，但结果标注 approximate
 
 
 def test_universe_asof_degrades_explicitly(tmp_path, monkeypatch):

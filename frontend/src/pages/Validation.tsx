@@ -3,9 +3,10 @@ import {
   Alert, Button, Card, Col, DatePicker, Form, InputNumber, Input, Row, Select, Space, Statistic, Table, Tabs, Tag, message,
 } from 'antd'
 import dayjs from 'dayjs'
-import { useEffect, useMemo, useState } from 'react'
-import { api, fmtNum, fmtPct, waitTask } from '../api/client'
+import { useEffect, useMemo, useRef, useState } from 'react'
+import { api, fmtNum, fmtPct, isAbortError, waitTask } from '../api/client'
 import Chart from '../components/Chart'
+import UniverseSelect, { DEFAULT_UNIVERSE } from '../components/UniverseSelect'
 
 /**
  * 验证工作台：回答三个问题
@@ -23,6 +24,8 @@ export default function Validation() {
   const [mode, setMode] = useState<string>('sweep')
 
   const [form] = Form.useForm()
+  const taskCtrlRef = useRef<AbortController | null>(null)
+  useEffect(() => () => { taskCtrlRef.current?.abort() }, [])
 
   useEffect(() => {
     api.strategies().then((s) => {
@@ -59,6 +62,8 @@ export default function Validation() {
     const v = await form.validateFields()
     const start = v.range[0].format('YYYY-MM-DD')
     const end = v.range[1].format('YYYY-MM-DD')
+    const ctrl = new AbortController()
+    taskCtrlRef.current = ctrl
     setBusy(true)
     setResult(null)
     try {
@@ -67,19 +72,19 @@ export default function Validation() {
         const grid = parseGrid(v.grid || {})
         if (!Object.keys(grid).length) throw new Error('至少要为一个参数填写候选值，例如 5,10,20')
         taskId = (await api.sweep({
-          strategy_id: sid, params: {}, param_grid: grid, universe: 'demo',
+          strategy_id: sid, params: {}, param_grid: grid, universe: v.universe || DEFAULT_UNIVERSE,
           start, end, benchmark: v.benchmark,
         })).task_id
       } else {
         const grid = parseGrid(v.grid || {})
         taskId = (await api.walkforward({
-          strategy_id: sid, params: {}, param_grid: grid, universe: 'demo',
+          strategy_id: sid, params: {}, param_grid: grid, universe: v.universe || DEFAULT_UNIVERSE,
           start, end, benchmark: v.benchmark, mode: v.mode,
           n_splits: v.n_splits, train_months: v.train_months, test_months: v.test_months,
           split_ratio: v.split_ratio, objective: v.objective,
         })).task_id
       }
-      const t = await waitTask(taskId, setTask)
+      const t = await waitTask(taskId, { signal: ctrl.signal, onProgress: setTask })
       setTask(t)
       if (t.status === 'success') {
         setResult(t.result)
@@ -88,7 +93,7 @@ export default function Validation() {
         message.error(`失败：${(t.error || '').slice(0, 240)}`)
       }
     } catch (e: any) {
-      message.error(e.message)
+      if (!isAbortError(e)) message.error(e.message)
     } finally {
       setBusy(false)
     }
@@ -138,6 +143,7 @@ export default function Validation() {
               layout="vertical"
               initialValues={{
                 range: [dayjs('2019-01-01'), dayjs()],
+                universe: DEFAULT_UNIVERSE,
                 benchmark: 'index:000300',
                 mode: 'walkforward',
                 n_splits: 4,
@@ -153,6 +159,9 @@ export default function Validation() {
                   onChange={setSid}
                   options={strategies.map((s) => ({ value: s.id, label: `${s.name} (${s.id})` }))}
                 />
+              </Form.Item>
+              <Form.Item name="universe" label="标的池">
+                <UniverseSelect />
               </Form.Item>
               <Form.Item name="range" label="区间">
                 <DatePicker.RangePicker style={{ width: '100%' }} />

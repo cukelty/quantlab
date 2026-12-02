@@ -93,11 +93,13 @@ def test_fundamentals_as_of_never_leaks_future(sandbox):
             ],
         )
 
-    dates = pd.DatetimeIndex(["2024-03-01", "2024-04-19", "2024-04-22", "2024-09-02"])
+    # 口径已统一为"法定披露截止日"（announce_date 在库里系统性错位，
+    # 见 fundamentals._known_dates）：年报截止 2024-04-30，半年报截止 2024-08-31。
+    dates = pd.DatetimeIndex(["2024-03-01", "2024-04-19", "2024-04-22", "2024-04-30", "2024-09-02"])
     panel = fund.as_of("roe", ["600000"], dates)
-    assert pd.isna(panel.loc[pd.Timestamp("2024-03-01"), "600000"])   # 还没公告
-    assert pd.isna(panel.loc[pd.Timestamp("2024-04-19"), "600000"])   # 公告前一天仍看不见
-    assert panel.loc[pd.Timestamp("2024-04-22"), "600000"] == 9.5     # 公告后生效
+    assert pd.isna(panel.loc[pd.Timestamp("2024-03-01"), "600000"])   # 报告期还没结束
+    assert pd.isna(panel.loc[pd.Timestamp("2024-04-22"), "600000"])   # 截止日之前不"猜"已公告
+    assert panel.loc[pd.Timestamp("2024-04-30"), "600000"] == 9.5     # 截止日当天可见（保守上界）
     assert panel.loc[pd.Timestamp("2024-09-02"), "600000"] == 11.0    # 新一期覆盖旧的
 
 

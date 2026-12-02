@@ -4,9 +4,19 @@ from __future__ import annotations
 from fastapi import APIRouter, HTTPException, Query
 from pydantic import BaseModel, Field
 
+from app.domains.auth import service as auth
 from app.domains.market import service
 
 router = APIRouter(prefix="/api/market", tags=["行情数据"])
+
+
+def _require_admin(action: str) -> None:
+    """同步/写入类端点只给管理员：成员能改行情就等于能改别人的回测结论。
+
+    单机模式（还没建账号）自动放行，行为和以前一致。
+    """
+    if auth.auth_required() and not auth.is_admin():
+        raise HTTPException(403, f"{action}需要管理员权限")
 
 
 class UpdateRequest(BaseModel):
@@ -26,6 +36,7 @@ def fundamentals_status():
 
 @router.post("/fundamentals/sync", summary="同步 PIT 财务数据（按报告期，异步任务）")
 def fundamentals_sync(start_year: int = 2019, end_year: int | None = None):
+    _require_admin("同步财务数据")
     task_id = service.start_fundamentals(start_year, end_year)
     return {"task_id": task_id, "status": "queued", "years": [start_year, end_year]}
 
@@ -39,12 +50,14 @@ def audit_summary():
 
 @router.post("/audit/run", summary="跑一次数据体检（异步任务）")
 def audit_run(symbols: str | None = Query(None, description="逗号分隔；不传=全部已入库标的")):
+    _require_admin("运行数据体检")
     syms = [x.strip() for x in symbols.split(",") if x.strip()] if symbols else None
     return {"task_id": service.start_audit(syms), "status": "queued"}
 
 
 @router.post("/index/sync", summary="同步指数日线（基准/单指数回测用）")
 def sync_index(code: str = "000300"):
+    _require_admin("同步指数日线")
     from app.domains.market import index_sync
 
     try:
@@ -55,6 +68,7 @@ def sync_index(code: str = "000300"):
 
 @router.post("/index/sync-many", summary="批量同步指数（单个失败不影响其它）")
 def sync_index_many(codes: str | None = Query(None, description="逗号分隔；不传=默认 5 个")):
+    _require_admin("批量同步指数")
     from app.domains.market import index_sync
 
     wanted = [c.strip() for c in codes.split(",") if c.strip()] if codes else None
@@ -64,6 +78,7 @@ def sync_index_many(codes: str | None = Query(None, description="逗号分隔；
 
 @router.post("/index/sync-dividend", summary="同步指数股息率（超额口径修正用）")
 def sync_index_dividend(codes: str | None = Query(None, description="逗号分隔；默认 5 个")):
+    _require_admin("同步指数股息率")
     from app.domains.market import index_sync
 
     wanted = [c.strip() for c in codes.split(",") if c.strip()] if codes else None
@@ -87,6 +102,7 @@ def list_providers():
 
 @router.post("/symbols/sync", summary="同步全市场标的清单与退市名单（联网，约 10 秒）")
 def symbols_sync(delisted: bool = True):
+    _require_admin("同步标的清单")
     from app.domains.market import universe_sync
 
     out = {"symbols": universe_sync.sync_symbols()}
@@ -105,6 +121,7 @@ def symbols_stats():
 
 @router.post("/universe/snapshot", summary="拍一张指数成分快照（累积成 PIT）")
 def universe_snapshot(index_code: str = "000300", name: str | None = None):
+    _require_admin("拍成分快照")
     from app.domains.market import universe_sync
 
     try:
@@ -166,11 +183,15 @@ def bars(
 
     if end == "2099-12-31":
         end = date.today().isoformat()
-    return service.bars(symbol, start, end)
+    try:
+        return service.bars(symbol, start, end, market=market, freq=freq)
+    except ValueError as exc:
+        raise HTTPException(400, str(exc)) from exc
 
 
 @router.post("/update", summary="触发数据更新（异步任务）")
 def update(req: UpdateRequest):
+    _require_admin("更新行情数据")
     from datetime import date
 
     end = req.end or date.today().isoformat()
