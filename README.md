@@ -348,10 +348,12 @@ DSR、PBO、保留率、留出集是否被污染。一票降 C 的只有四类�
   - 管理员能看所有人的回测、能建/删用户；登录态是服务端会话表，能随时踢人
 - 只想用老办法（一把密码锁全站、不要用户体系）：`backend/.env` 设 `AUTH_PASSWORD`
   且不建任何账号即可，退化为 HTTP Basic
+- **隔离边界**（2026-12 全面审计后）：回测记录、策略仓库、纸面账户按 owner 隔离；
+  实盘清单开鉴权后**仅管理员**可见（它连着账户级数据）；结论墙是全局研究笔记，不按人分
 - 长期常驻：`./scripts/install-launchd.sh`（LaunchAgent，开机自启）
 - 日志：`data/logs/quantlab.log`；CI：`.github/workflows/ci.yml`
 
-详见 [docs/07-deploy.md](docs/07-deploy.md)。
+详见 [docs/07-deploy.md](docs/07-deploy.md)；安全与越权边界见 [docs/34-full-audit.md](docs/34-full-audit.md)。
 
 ## 实盘清单（P0：不连券商）
 

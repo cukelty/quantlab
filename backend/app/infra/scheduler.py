@@ -188,8 +188,17 @@ def needs_catch_up(now: datetime | None = None) -> bool:
     if now < now.replace(hour=h, minute=m, second=0, microsecond=0):
         return False
     last = last_run()
-    return not (last and last.get("run_date") == now.date().isoformat()
-                and last.get("status") == "success")
+    if not last or last.get("run_date") != now.date().isoformat():
+        return True
+    if last.get("status") == "success":
+        return False
+    # 今天跑过但没成功（partial/failed）：允许重试，但不能"每重启一次就全量重跑"。
+    # 一小时冷却，既避免重启风暴，又给网络抖动留了自愈机会。
+    try:
+        age = now - datetime.fromisoformat(last["created_at"])
+    except (KeyError, TypeError, ValueError):
+        return True
+    return age > timedelta(hours=1)
 
 
 async def loop() -> None:

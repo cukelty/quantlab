@@ -25,6 +25,17 @@
 | 11 | 低 | DSR 的试验方差用横截面近似，PBO 不是严格 CSCV | 6 组参数算出的 SR0 依赖"这 6 个夏普的离散度"，样本少时噪声大 | 已标注：文档与界面都写"近似"；参考 CSCV 需更多组合与切分 |
 | 12 | 中 | `trade_count` / 换手跨引擎不可比 | 同策略同池：`loop` 1,907 笔、5.20×；`vector` 83 笔、4.62×；两者总费用同为 76,921 元。`engine_vec.py` 记"再平衡日数"，`engine.py` 记"订单笔数" | 未修：靠 engine 字段区分；跨引擎只比收益/回撤，不比笔数与换手（见 `docs/32` §1） |
 | 13 | 高 | 单日快照成分让跨池结论带 ±5pp 噪声 | zz500 的 500 只里 131 只（26.2%）2019 年后才有行情；剔除后 C 组 21.56%→16.04%、反转 18.40%→13.93%、应计 2.86%→6.40%。方向不固定，不是一律虚高 | 未修：这是 #3 的量化。在 PIT 成分落地前，所有"某池有效"都要按 ±5pp 误差棒读（见 `docs/32` §5） |
+| 14 | 高 | 静态托管可路径穿越读任意文件 | `curl --path-as-is /..%2F..%2Fbackend%2Fapp%2Fcore%2Fconfig.py` 修复前直接返回源码；非 `/api/` 路径中间件放行，可读到 `.env` 与数据库 | **已修**：`resolve()` 后校验 `is_relative_to(dist)`；测试 `test_spa_does_not_serve_files_outside_dist`（docs/34 §2） |
+| 15 | 中 | 回测收藏/标签可按 id 改别人的 | `set_run_meta()` 只查记录存在，不校验 owner | **已修**：共用 `_visible_owner()`；测试 `test_set_run_meta_rejects_other_users_run` |
+| 16 | 中 | 纸面账户可越权读/交易/删除 | `get_account()` 无 owner 校验，列表却有 `_owner_filter()` | **已修**：`require_visible()` 统一入口；测试 `test_paper_account_requires_owner` |
+| 17 | 中 | 实盘域无归属隔离 | 9 个端点无 owner/admin 校验，`live_orders`/`live_audit` 无 `user_id` | **已修（收口）**：开启鉴权后仅管理员可用；前端菜单同步隐藏 |
+| 18 | 中 | 分享链接可被同链接持有人枚举/撤销 | `/runs/{id}/shares`、`DELETE /share/{token}` 无归属校验，而分享 URL 本身带 run_id | **已修**：两个端点先过 `get_run()` 可见性 |
+| 19 | 低 | `limit=-1` 吐出整张表 | SQLite `LIMIT -1` = 不限量 | **已修**：夹到 `[1, 2000]` |
+| 20 | 低 | 跑测试触发真实日终任务 | `TestClient` 进 lifespan 启动 scheduler，往生产库写 `job_runs`、拉行情 | **已修**：`tests/conftest.py` 设 `SCHEDULER_ENABLED=0`；全量测试 305s → 4.85s |
+| 21 | 低 | 每次重启补跑日终 | 当天 `partial` 时 `needs_catch_up()` 恒为真，重启一次跑一遍 | **已修**：失败重试加 1 小时冷却；有单测 |
+| 22 | 低 | 缺基础安全响应头 | 无 `nosniff`/`X-Frame-Options`/`Referrer-Policy` | **已修** |
+| 23 | 低 | `quality_value` 多声明 `revenue_yoy` | 代码只用 `roe`/`profit_yoy`，多加载一列 223 万行面板 | **已修** |
+| 24 | 中 | 数据质量门禁与回测窗口无关 | `datasets.quality` 按全历史体检：`000792` 的 468 天缺口在 2020–2021，却让它从 2022 年起的回测也被排除；补数据会改变历史结果 | 未修（待决策）：需让 `issues` 带缺口区间，按窗口重叠判定（docs/34 §3.3） |
 
 ## 2. 已验证"不是问题"的（省得下次再怀疑一遍）
 

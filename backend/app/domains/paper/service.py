@@ -42,7 +42,8 @@ def list_accounts() -> list[dict]:
     sql = "SELECT * FROM paper_accounts"
     args: list = []
     if owner:
-        sql += " WHERE owner_id=? OR owner_id IS NULL"
+        # 不给 owner_id IS NULL 留口子：老账户要么归到具体人，要么只有管理员能看
+        sql += " WHERE owner_id=?"
         args.append(owner)
     sql += " ORDER BY created_at DESC"
     with get_db() as db:
@@ -69,6 +70,19 @@ def create_account(strategy_id: str, params: dict, universe: str, cash: float) -
              auth.current_user_id() or "local"),
         )
     return get_account(aid)
+
+
+def require_visible(aid: str) -> dict:
+    """按 id 取账户，并校验当前会话能不能看它。
+
+    单机/管理员直接放行；普通成员只能碰自己名下的账户。
+    不存在和无权访问都报同一个"账户不存在"，避免拿 id 探测别人有哪些账户。
+    """
+    acc = get_account(aid)
+    owner = _owner_filter()
+    if owner and acc.get("owner_id") != owner:
+        raise ValueError("账户不存在")
+    return acc
 
 
 def get_account(aid: str) -> dict:

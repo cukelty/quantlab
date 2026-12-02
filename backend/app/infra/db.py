@@ -227,6 +227,11 @@ CREATE TABLE IF NOT EXISTS experiments (
 );
 
 CREATE INDEX IF NOT EXISTS idx_runs_strategy ON runs(strategy_id, created_at);
+-- 回测列表按 created_at DESC 翻页、按 user_id 过滤，之前只能全表扫 + 排序
+CREATE INDEX IF NOT EXISTS idx_runs_created ON runs(created_at DESC);
+CREATE INDEX IF NOT EXISTS idx_runs_user ON runs(user_id, created_at DESC);
+-- 审计日志按时间倒序取，seq 是主键只能顺序扫，补一个 ts 索引
+CREATE INDEX IF NOT EXISTS idx_live_audit_ts ON live_audit(ts DESC);
 CREATE INDEX IF NOT EXISTS idx_tasks_status ON tasks(status, created_at);
 """
 

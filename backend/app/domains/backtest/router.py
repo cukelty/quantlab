@@ -155,6 +155,9 @@ def create_share(run_id: str, ttl_days: int = 7):
 def list_shares(run_id: str):
     from app.domains.backtest import share
 
+    # 拿到一条分享链接的人知道 run_id，但不能因此看到/撤销这份回测的其它链接
+    if not service.get_run(run_id):
+        raise HTTPException(404, "回测不存在")
     return share.for_run(run_id)
 
 
@@ -162,6 +165,9 @@ def list_shares(run_id: str):
 def revoke_share(token: str):
     from app.domains.backtest import share
 
+    link = share.get(token)
+    if not link or not service.get_run(link["run_id"]):
+        raise HTTPException(404, "分享链接不存在")
     return share.revoke(token)
 
 

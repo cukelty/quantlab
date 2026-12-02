@@ -3,7 +3,7 @@ import {
   FundOutlined, HomeOutlined, LineChartOutlined, RocketOutlined, SafetyOutlined, SendOutlined,
   SettingOutlined, ThunderboltOutlined, UserOutlined,
 } from '@ant-design/icons'
-import { Button, Layout, Menu, Space, Spin, Tag, Tooltip } from 'antd'
+import { Button, Layout, Menu, Result, Space, Spin, Tag, Tooltip } from 'antd'
 import { Suspense, lazy, useEffect, useState } from 'react'
 import { Link, Route, Routes, useLocation, useNavigate } from 'react-router-dom'
 import { api, auth } from './api/client'
@@ -26,6 +26,17 @@ const Settings = lazy(() => import('./pages/Settings'))
 const Login = lazy(() => import('./pages/Login'))
 
 const { Sider, Header, Content } = Layout
+
+function NotFound() {
+  return (
+    <Result
+      status="404"
+      title="页面不存在"
+      subTitle="地址可能拼错了，或者这个页面已经被合并到别处。"
+      extra={<Link to="/"><Button type="primary">回总览</Button></Link>}
+    />
+  )
+}
 
 const NAV = [
   { key: '/', icon: <HomeOutlined />, label: '总览' },
@@ -86,7 +97,8 @@ export default function App() {
           selectedKeys={[selected]}
           style={{ borderInlineEnd: 'none', padding: '4px 10px' }}
           onClick={(e) => nav(e.key)}
-          items={NAV.map((n) => ({ key: n.key, icon: n.icon, label: n.label }))}
+          items={NAV.filter((n) => n.key !== '/live' || me?.role === 'admin' || !me?.authenticated)
+            .map((n) => ({ key: n.key, icon: n.icon, label: n.label }))}
         />
         <div style={{ position: 'absolute', bottom: 18, left: 18, right: 18, color: '#5d6c8a', fontSize: 11.5 }}>
           <FundOutlined /> 数据更新至
@@ -147,6 +159,7 @@ export default function App() {
             <Route path="/experiments" element={<Experiments />} />
             <Route path="/settings" element={<Settings />} />
             <Route path="/login" element={<Login />} />
+            <Route path="*" element={<NotFound />} />
           </Routes>
           </Suspense>
           </ErrorBoundary>

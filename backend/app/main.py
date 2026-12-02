@@ -85,6 +85,19 @@ app.add_middleware(
     allow_headers=["*"],
 )
 
+@app.middleware("http")
+async def security_headers(request: Request, call_next):
+    """几个零成本的响应头：防 MIME 嗅探、防被别的站点套 iframe、少漏 referer。
+
+    没上 CSP——报告页有内联样式，硬加会把渲染搞坏，要单独排期。
+    """
+    resp = await call_next(request)
+    resp.headers.setdefault("X-Content-Type-Options", "nosniff")
+    resp.headers.setdefault("X-Frame-Options", "DENY")
+    resp.headers.setdefault("Referrer-Policy", "same-origin")
+    return resp
+
+
 OPEN_PATHS = ("/api/system/health", "/favicon.ico")
 # /report 由 handler 自己校验分享 token，中间件不再重复拦
 OPEN_PREFIXES = ("/report/",)
@@ -172,7 +185,11 @@ if DIST.exists():
         if full_path.startswith(("api", "docs", "openapi")):
             return JSONResponse({"detail": "Not Found"}, status_code=404)
         index = DIST / "index.html"
-        target = DIST / full_path
-        if full_path and target.is_file():
-            return FileResponse(target)
+        if full_path:
+            # 只允许命中 dist 内部的真实文件。之前直接拼 DIST / full_path，
+            # 靠 ../ 就能把这台机器上的任意文件读出来（含 .env、数据库）。
+            target = (DIST / full_path).resolve()
+            root = DIST.resolve()
+            if target.is_file() and target.is_relative_to(root):
+                return FileResponse(target)
         return FileResponse(index)

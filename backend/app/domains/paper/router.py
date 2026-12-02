@@ -32,7 +32,7 @@ def create(req: AccountRequest):
 @router.get("/accounts/{aid}", summary="账户详情（含持仓与订单）")
 def detail(aid: str):
     try:
-        return service.get_account(aid)
+        return service.require_visible(aid)
     except ValueError as exc:
         raise HTTPException(404, str(exc))
 
@@ -40,6 +40,7 @@ def detail(aid: str):
 @router.post("/accounts/{aid}/rebalance", summary="走一步：生成信号并按最新价模拟成交")
 def rebalance(aid: str):
     try:
+        service.require_visible(aid)
         return service.rebalance(aid)
     except ValueError as exc:
         raise HTTPException(400, str(exc))
@@ -47,4 +48,8 @@ def rebalance(aid: str):
 
 @router.delete("/accounts/{aid}", summary="删除账户")
 def delete(aid: str):
+    try:
+        service.require_visible(aid)
+    except ValueError as exc:
+        raise HTTPException(404, str(exc))
     return service.delete_account(aid)

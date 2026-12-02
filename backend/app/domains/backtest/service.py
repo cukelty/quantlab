@@ -817,7 +817,8 @@ def list_runs(limit: int = 50, strategy_id: str | None = None,
     if where:
         q_sql += "WHERE " + " AND ".join(where) + " "
     q_sql += "ORDER BY created_at DESC LIMIT ?"
-    args.append(limit)
+    # 负数在 SQLite 里等于"不限量"，会把整张表吐出去；这里统一夹到 [1, 2000]
+    args.append(max(1, min(int(limit), 2000)))
     with get_db() as db:
         rows = db.execute(q_sql, args).fetchall()
     out = []
@@ -843,8 +844,11 @@ def list_runs(limit: int = 50, strategy_id: str | None = None,
 def set_run_meta(run_id: str, favorite: bool | None = None,
                  tags: list[str] | None = None) -> dict:
     """只改收藏与标签，不碰任何回测结果。"""
+    owner = _visible_owner()
     with get_db() as db:
-        if not db.execute("SELECT 1 FROM runs WHERE id=?", (run_id,)).fetchone():
+        row = db.execute("SELECT user_id FROM runs WHERE id=?", (run_id,)).fetchone()
+        # 与 get_run 同一套可见性：看不到的回测不能改，否则就是按 id 改别人的收藏/标签
+        if not row or (owner and row["user_id"] not in (owner, "local")):
             raise ValueError("回测不存在")
         sets, args = [], []
         if favorite is not None:

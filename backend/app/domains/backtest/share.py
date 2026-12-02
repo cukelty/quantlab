@@ -57,6 +57,12 @@ def check(token: str | None, run_id: str) -> dict | None:
     return d
 
 
+def get(token: str) -> dict | None:
+    with get_db() as db:
+        row = db.execute("SELECT * FROM share_links WHERE token=?", (token,)).fetchone()
+    return dict(row) if row else None
+
+
 def for_run(run_id: str) -> list[dict]:
     with get_db() as db:
         rows = db.execute(

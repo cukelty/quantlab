@@ -7,7 +7,7 @@
 """
 from __future__ import annotations
 
-from datetime import datetime
+from datetime import datetime, timedelta
 
 import pytest
 
@@ -63,6 +63,30 @@ def test_run_daily_is_idempotent_by_date(monkeypatch):
     out = scheduler.run_daily(force=False)
     assert out.get("skipped") is True
     assert calls["n"] == 0                       # 没有写新记录
+
+
+def test_catch_up_has_cooldown_after_failed_attempt(monkeypatch):
+    """今天跑过但没成功：一小时内不重复补跑，避免"重启一次跑一遍"。"""
+    now = datetime(2026, 12, 2, 18, 0)
+    fake_now = {"v": now}
+
+    class _DT(datetime):
+        @classmethod
+        def now(cls, tz=None):
+            return fake_now["v"]
+
+    monkeypatch.setattr(scheduler, "datetime", _DT)
+    monkeypatch.setattr(scheduler, "last_run", lambda: {
+        "run_date": "2026-12-02", "status": "partial",
+        "created_at": (now - timedelta(minutes=10)).isoformat(timespec="seconds"),
+    })
+    assert scheduler.needs_catch_up() is False
+
+    monkeypatch.setattr(scheduler, "last_run", lambda: {
+        "run_date": "2026-12-02", "status": "partial",
+        "created_at": (now - timedelta(hours=2)).isoformat(timespec="seconds"),
+    })
+    assert scheduler.needs_catch_up() is True
 
 
 # ---------------- 分享链接 ----------------
