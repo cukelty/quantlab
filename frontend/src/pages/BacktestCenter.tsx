@@ -1,4 +1,4 @@
-import { PlayCircleOutlined, PlusOutlined, ReloadOutlined, StarFilled, StarOutlined } from '@ant-design/icons'
+import { AppstoreOutlined, DownOutlined, PlayCircleOutlined, PlusOutlined, ReloadOutlined, StarFilled, StarOutlined, UnorderedListOutlined, UpOutlined } from '@ant-design/icons'
 import {
   Button, Card, Col, Collapse, DatePicker, Empty, Form, InputNumber, Row, Segmented, Select, Table, Tag,
   message, Progress, Input,
@@ -17,6 +17,9 @@ export default function BacktestCenter() {
   const [running, setRunning] = useState(false)
   const [task, setTask] = useState<any>(null)
   const [mode, setMode] = useState<'stock' | 'index'>('stock')
+  // 表单默认收起：回测记录是每天要看的东西，新建是偶尔。13 个表单字段在窄屏上
+  // 会把整张列表挤到一屏之外，而"上次那条跑成什么样"才是打开这个页面的第一诉求。
+  const [formOpen, setFormOpen] = useState(false)
   const [idxList, setIdxList] = useState<any[]>([])
   const [form] = Form.useForm()
   // 列表筛选：141 条记录横跨三个引擎版本、参数表单 bug 前后、两套基准口径。
@@ -203,8 +206,25 @@ export default function BacktestCenter() {
 
       <Row gutter={[16, 16]}>
         <Col xs={24} lg={8}>
-          <Card className="panel" title="新建回测">
-            <Form form={form} layout="vertical">
+          <Card className="panel"
+            title={<span>新建回测</span>}
+            extra={
+              <Button size="small" type="text" onClick={() => setFormOpen((v) => !v)}
+                icon={formOpen ? <UpOutlined /> : <DownOutlined />}>
+                {formOpen ? '收起' : '展开'}
+              </Button>
+            }>
+            {!formOpen && (
+              <div style={{ color: '#64748b', fontSize: 12.5, lineHeight: 1.7 }}>
+                策略 {strategies.length} 个、标的池与成本参数在展开后可选。
+                <div style={{ marginTop: 6 }}>
+                  <Button type="primary" ghost size="small" icon={<PlusOutlined />} onClick={() => setFormOpen(true)}>
+                    新建一次回测
+                  </Button>
+                </div>
+              </div>
+            )}
+            <Form form={form} layout="vertical" style={{ display: formOpen ? 'block' : 'none' }}>
               <Segmented
                 block
                 value={mode}
@@ -345,7 +365,11 @@ export default function BacktestCenter() {
               </Col>
               <Col span={3}>
                 <Segmented size="small" block value={view} onChange={(v) => setView(v as any)}
-                  options={[{ value: 'list', label: '列表' }, { value: 'topic', label: '按主题' }]} />
+                  title={view === 'list' ? '列表视图' : '按主题分组'}
+                  options={[
+                    { value: 'list', label: <UnorderedListOutlined /> },
+                    { value: 'topic', label: <AppstoreOutlined /> },
+                  ]} />
               </Col>
             </Row>
             <Row gutter={8} style={{ marginBottom: 12 }}>
@@ -394,6 +418,7 @@ export default function BacktestCenter() {
               size="small"
               rowKey="id"
               dataSource={shown}
+              scroll={{ x: 900 }}
               locale={{ emptyText: <Empty description="没有符合条件的记录" /> }}
               pagination={{ pageSize: 9, size: 'small', showSizeChanger: false }}
               onRow={(r) => ({ onClick: () => nav(`/backtests/${r.id}`), style: { cursor: 'pointer' } })}
@@ -408,14 +433,38 @@ export default function BacktestCenter() {
                     </span>
                   ),
                 },
-                { title: 'ID', dataIndex: 'id', width: 130, render: (v) => <Link to={`/backtests/${v}`} className="ql-mono">{v}</Link> },
+                { title: 'ID', dataIndex: 'id', width: 118, fixed: 'left' as const, render: (v) => <Link to={`/backtests/${v}`} className="ql-mono" style={{ fontSize: 12 }}>{v}</Link> },
+                // 三个数字紧跟 ID：这是打开列表唯一必看的东西。主题/策略/区间往后排，
+                // 窄屏滚动再远也不该把"年化多少"挤出首屏。
                 {
-                  title: '主题', width: 168,
+                  title: '年化', width: 74,
+                  render: (_, r: any) => {
+                    const v = r.metrics?.annual_return
+                    return v === undefined ? '—' : <span className={v >= 0 ? 'pos' : 'neg'}>{fmtPct(v)}</span>
+                  },
+                },
+                { title: '夏普', width: 60, render: (_, r: any) => fmtNum(r.metrics?.sharpe) },
+                { title: '回撤', width: 70, render: (_, r: any) => fmtPct(r.metrics?.max_drawdown) },
+                { title: '策略', dataIndex: 'strategy_id', width: 118, ellipsis: true },
+                {
+                  // 一行放不下 19 个字符的日期（122px 里会折成两行、还把行高撑开），
+                  // 改成上下两行、年份两位：宽度砍到 74px，读起来仍是"从哪到哪"。
+                  title: '区间', width: 74, responsive: ['lg'],
+                  render: (_, r: any) => (
+                    <div className="ql-mono" style={{ fontSize: 11, lineHeight: '14px', color: '#94a3b8' }}
+                      title={`${r.start_date} ~ ${r.end_date}`}>
+                      <div>{String(r.start_date).slice(2)}</div>
+                      <div style={{ color: '#5b6b8c' }}>{String(r.end_date).slice(2)}</div>
+                    </div>
+                  ),
+                },
+                {
+                  title: '主题', width: 120,
                   render: (_, r: any) => <TagEditor run={r} onSaved={onTagsSaved} />,
                 },
-                { title: '策略', dataIndex: 'strategy_id', width: 130 },
                 {
-                  title: '口径', width: 96,
+                  // 口径决定两条 run 能不能比，但不需要占 96px——"1.6" 三个字符就够。
+                  title: '口径', width: 62, responsive: ['xl'],
                   render: (_, r: any) => {
                     const era = r.calc_era || 'pre1.6'
                     const newEra = era !== 'pre1.6'
@@ -427,21 +476,11 @@ export default function BacktestCenter() {
                     )
                   },
                 },
-                { title: '区间', width: 180, render: (_, r: any) => `${r.start_date} ~ ${r.end_date}` },
                 {
-                  title: '年化', width: 80,
-                  render: (_, r: any) => {
-                    const v = r.metrics?.annual_return
-                    return v === undefined ? '—' : <span className={v >= 0 ? 'pos' : 'neg'}>{fmtPct(v)}</span>
-                  },
-                },
-                { title: '夏普', width: 70, render: (_, r: any) => fmtNum(r.metrics?.sharpe) },
-                { title: '回撤', width: 80, render: (_, r: any) => fmtPct(r.metrics?.max_drawdown) },
-                {
-                  title: '状态', dataIndex: 'status', width: 90,
+                  title: '状态', dataIndex: 'status', width: 78, responsive: ['xl'],
                   render: (s) => <Tag color={s === 'success' ? 'green' : s === 'running' ? 'blue' : 'red'}>{s}</Tag>,
                 },
-                { title: '创建', dataIndex: 'created_at', width: 130, render: (v) => dayjs(v).format('MM-DD HH:mm') },
+                { title: '创建', dataIndex: 'created_at', width: 88, responsive: ['md'], render: (v) => dayjs(v).format('MM-DD HH:mm') },
               ]}
             />
             )}

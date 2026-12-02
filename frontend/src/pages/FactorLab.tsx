@@ -214,37 +214,48 @@ export default function FactorLab() {
         <Col xs={24} lg={7}>
           <Card className="panel" title="分析设置">
             <Form form={form} layout="vertical">
-              <Form.Item name="factor" label="因子">
-                <Select
-                  options={factors.map((f) => ({
-                    value: f.name,
-                    label: `${f.label}（${f.category}）`,
-                  }))}
-                  disabled={multi.length > 0}
-                />
-              </Form.Item>
-              <Form.Item
-                name="multi"
-                label="多因子等权合成"
-                tooltip="选中后上面的单因子失效：各因子横截面 z-score 后等权平均"
-              >
-                <Select
-                  mode="multiple"
-                  allowClear
-                  placeholder="可选：选 2~4 个因子合成"
-                  options={factors.map((f) => ({ value: f.name, label: f.label }))}
-                />
-              </Form.Item>
-              <Form.Item name="range" label="区间">
-                <DatePicker.RangePicker style={{ width: '100%' }} />
-              </Form.Item>
+              {/* 六个字段竖排占 450px，窄屏下会把结果整块推到首屏之外；
+                  两列排布后压到 280px，分析按钮仍在首屏。 */}
               <Row gutter={12}>
                 <Col span={12}>
+                  <Form.Item name="factor" label="因子">
+                    <Select
+                      options={factors.map((f) => ({
+                        value: f.name,
+                        label: `${f.label}（${f.category}）`,
+                      }))}
+                      disabled={multi.length > 0}
+                    />
+                  </Form.Item>
+                </Col>
+                <Col span={12}>
+                  <Form.Item
+                    name="multi"
+                    label="多因子等权合成"
+                    tooltip="选中后上面的单因子失效：各因子横截面 z-score 后等权平均"
+                  >
+                    <Select
+                      mode="multiple"
+                      allowClear
+                      maxTagCount="responsive"
+                      placeholder="可选，2~4 个"
+                      options={factors.map((f) => ({ value: f.name, label: f.label }))}
+                    />
+                  </Form.Item>
+                </Col>
+              </Row>
+              <Row gutter={12}>
+                <Col span={14}>
+                  <Form.Item name="range" label="区间">
+                    <DatePicker.RangePicker style={{ width: '100%' }} />
+                  </Form.Item>
+                </Col>
+                <Col span={5}>
                   <Form.Item name="horizon" label="持有期(日)">
                     <InputNumber style={{ width: '100%' }} min={1} max={60} />
                   </Form.Item>
                 </Col>
-                <Col span={12}>
+                <Col span={5}>
                   <Form.Item name="groups" label="分层数">
                     <InputNumber style={{ width: '100%' }} min={3} max={10} />
                   </Form.Item>
@@ -253,7 +264,7 @@ export default function FactorLab() {
               <Button type="primary" block icon={<ExperimentOutlined />} loading={loading} onClick={submit}>
                 开始分析
               </Button>
-              <div style={{ color: '#5d6c8a', fontSize: 12, marginTop: 12, lineHeight: 1.7 }}>
+              <div style={{ color: '#5d6c8a', fontSize: 12, marginTop: 10, lineHeight: 1.7 }}>
                 经验刻度：|IC|&gt;0.03 且 |t|&gt;2 才值得进一步研究；分层单调性比绝对收益更重要。
               </div>
             </Form>

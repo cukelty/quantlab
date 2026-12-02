@@ -46,7 +46,7 @@ export default function Overview() {
     backgroundColor: 'transparent',
     grid: { left: 46, right: 16, top: 16, bottom: 24 },
     xAxis: { type: 'category', data: (res?.timeline || []).map((t: any) => t.date), show: false },
-    yAxis: { type: 'value', scale: true, axisLabel: { formatter: (v: number) => `${(v / 10000).toFixed(0)}万` } },
+    yAxis: { type: 'value', splitLine: { lineStyle: { color: '#131d33' } }, axisLabel: { formatter: (v: number) => `${(v / 10000).toFixed(0)}万` } },
     series: [
       {
         type: 'line', showSymbol: false, smooth: true,

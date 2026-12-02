@@ -3,13 +3,14 @@ import CredibilityCard from '../components/CredibilityCard'
 import VerdictCard from '../components/VerdictCard'
 import PositionChart from '../components/PositionChart'
 import { Alert, Button, Card, Col, Descriptions, Input, Modal, Popconfirm, Row, Space, Table, Tabs, Tag, message } from 'antd'
-import { useEffect, useMemo, useState } from 'react'
+import { useEffect, useMemo, useState, type ReactNode } from 'react'
 import { Link, useNavigate, useParams } from 'react-router-dom'
 import { api, fmtMoney, fmtNum, fmtPct } from '../api/client'
 import Chart from '../components/Chart'
 
 const METRICS: [string, string, 'pct' | 'num' | 'int'][] = [
   ['annual_return', '年化收益', 'pct'],
+  ['total_return', '累计收益', 'pct'],
   ['sharpe', '夏普比率', 'num'],
   ['sortino', '索提诺', 'num'],
   ['max_drawdown', '最大回撤', 'pct'],
@@ -26,6 +27,7 @@ const METRICS: [string, string, 'pct' | 'num' | 'int'][] = [
 // 换成基准的绝对水平更有用——择时策略通常靠降回撤换收益，两边都要看见。
 const METRICS_INDEX: [string, string, 'pct' | 'num' | 'int'][] = [
   ['annual_return', '年化收益', 'pct'],
+  ['total_return', '累计收益', 'pct'],
   ['sharpe', '夏普比率', 'num'],
   ['sortino', '索提诺', 'num'],
   ['max_drawdown', '最大回撤', 'pct'],
@@ -65,11 +67,23 @@ export default function RunDetail() {
     ? `${String(res?.benchmark || '').replace('index:', '')} 指数`
     : (res?.benchmark === 'ew_daily' ? '池内等权（每日再平衡）' : '池内等权（自建，非指数）')
 
+  // 净值和基准必须归一化到同一起点。直接画绝对金额时，策略从 100 万涨到 730 万、
+  // 基准只到 138 万，基准线会被压在坐标轴底部成一条直线——"跑赢了多少"恰恰看不出来。
+  // 除以首日净值后两条线都从 1.0 出发，纵轴读作"几倍"。
+  const baseEquity = timeline[0]?.equity || 1
+  const baseBench = timeline[0]?.benchmark || 0
+
   const option = useMemo(() => ({
     backgroundColor: 'transparent',
     animation: false,
-    tooltip: { trigger: 'axis' },
-    legend: { data: ['策略净值', benchLabel], textStyle: { color: '#93a3c2' }, top: 0 },
+    tooltip: {
+      trigger: 'axis',
+      valueFormatter: (v: any) => (typeof v === 'number' ? `${v.toFixed(2)}×` : '—'),
+    },
+    legend: {
+      data: ['策略', benchLabel], textStyle: { color: '#93a3c2' }, top: 0,
+      left: 8, right: 8, type: 'scroll', itemGap: 16,
+    },
     grid: [
       { left: 60, right: 20, top: 36, height: '44%' },
       { left: 60, right: 20, top: '68%', height: '18%' },
@@ -80,8 +94,11 @@ export default function RunDetail() {
     ],
     yAxis: [
       {
-        gridIndex: 0, scale: true, splitLine: { lineStyle: { color: '#131d33' } },
-        axisLabel: { color: '#64748b', formatter: (v: number) => `${(v / 10000).toFixed(0)}万` },
+        // 归一化后纵轴读作"几倍"，1.0 是本金的自然基准线；不能从 0 起（那样 1.0→1.1
+        // 会被画成大波动），也不能用 dataMin（策略跌破净值时 1.0 基准线会消失）。
+        gridIndex: 0, min: (v: any) => Math.min(1, Math.floor(v.min * 10) / 10),
+        splitLine: { lineStyle: { color: '#131d33' } },
+        axisLabel: { color: '#64748b', formatter: (v: number) => `${v.toFixed(1)}×` },
       },
       {
         gridIndex: 1, max: 0, splitLine: { show: false },
@@ -90,11 +107,13 @@ export default function RunDetail() {
     ],
     series: [
       {
-        name: '策略净值', type: 'line', showSymbol: false, data: timeline.map((t: any) => t.equity),
+        name: '策略', type: 'line', showSymbol: false,
+        data: timeline.map((t: any) => (baseEquity ? t.equity / baseEquity : null)),
         lineStyle: { width: 2, color: '#3b82f6' }, areaStyle: { opacity: 0.12, color: '#3b82f6' },
       },
       {
-        name: benchLabel, type: 'line', showSymbol: false, data: timeline.map((t: any) => t.benchmark),
+        name: benchLabel, type: 'line', showSymbol: false,
+        data: timeline.map((t: any) => (baseBench ? t.benchmark / baseBench : null)),
         lineStyle: { width: 1.2, color: '#94a3b8', type: 'dashed' },
       },
       {
@@ -104,7 +123,7 @@ export default function RunDetail() {
         areaStyle: { color: 'rgba(239,68,68,0.25)' },
       },
     ],
-  }), [timeline, benchLabel])
+  }), [timeline, benchLabel, baseEquity, baseBench])
 
   const yearlyOption = useMemo(() => ({
     backgroundColor: 'transparent',
@@ -202,85 +221,54 @@ export default function RunDetail() {
       <VerdictCard res={res} metrics={metrics} />
 
       {!isIdx && res?.engine_rules && !res.engine_rules.limit_up_down ? (
-        <div style={{
-          margin: '0 0 12px', padding: '8px 12px', borderRadius: 6,
-          background: 'rgba(239,68,68,0.10)', border: '1px solid rgba(239,68,68,0.35)',
-          color: '#f87171', fontSize: 12,
-        }}>
-          这次用的是向量引擎：{res.engine_rules.note}。同一策略换逐日引擎结论可能明显变差，
-          别把这里的夏普直接当可交易收益。
-        </div>
+        <NoteBar tone="red" title="向量引擎">
+          {res.engine_rules.note}。同一策略换逐日引擎结论可能明显变差，别把这里的夏普直接当可交易收益。
+        </NoteBar>
       ) : null}
 
       {res?.data_bias?.quality?.note ? (
-        <div style={{
-          margin: '0 0 12px', padding: '8px 12px', borderRadius: 6,
-          background: 'rgba(239,68,68,0.08)', border: '1px solid rgba(239,68,68,0.28)',
-          color: '#fca5a5', fontSize: 12,
-        }}>
-          数据体检：{res.data_bias.quality.note}
+        <NoteBar tone="red" title="数据体检">
+          {res.data_bias.quality.note}
           {res.data_bias.quality.blocked?.length ? `（已排除 ${res.data_bias.quality.blocked.slice(0, 6).join('、')}${res.data_bias.quality.blocked_n > 6 ? ' 等' : ''}）` : ''}
           {res.data_bias.quality.st_hint ? <div style={{ marginTop: 4 }}>{res.data_bias.quality.st_hint}</div> : null}
-        </div>
+        </NoteBar>
       ) : null}
 
       {res?.data_bias?.universe_note ? (
-        <div style={{
-          margin: '0 0 12px', padding: '8px 12px', borderRadius: 6,
-          background: res.data_bias.universe_is_current_snapshot ? 'rgba(245,158,11,0.10)' : 'rgba(34,197,94,0.08)',
-          border: `1px solid ${res.data_bias.universe_is_current_snapshot ? 'rgba(245,158,11,0.35)' : 'rgba(34,197,94,0.25)'}`,
-          color: res.data_bias.universe_is_current_snapshot ? '#f59e0b' : '#86efac', fontSize: 12,
-        }}>
-          成分口径：{res.data_bias.universe_note}
-        </div>
+        <NoteBar tone={res.data_bias.universe_is_current_snapshot ? 'amber' : 'green'} title="成分口径">
+          {res.data_bias.universe_note}
+        </NoteBar>
       ) : null}
 
       {!isIdx && res?.benchmark && String(res.benchmark).startsWith('index:') && metrics.excess_cagr_vs_ew !== undefined ? (
-        <div style={{
-          margin: '0 0 12px', padding: '10px 12px', borderRadius: 6,
-          background: 'rgba(245,158,11,0.10)', border: '1px solid rgba(245,158,11,0.35)',
-          color: '#fbbf24', fontSize: 12, lineHeight: 1.7,
-        }}>
+        <NoteBar tone="amber" title="基准口径">
           基准是<b>市值加权指数</b>（{res.benchmark}）。等权组合去比它，2019–2026 天然多出约 <b>12 个百分点/年</b>，
           所以「超额年化 {fmtPct(metrics.excess_cagr)}」里大部分不是策略能力。
           同口径（对比同池等权买入持有）是 <b>{fmtPct(metrics.excess_cagr_vs_ew)}</b>
           —— 这个数字才是"有没有跑赢买了不动"。
-        </div>
+        </NoteBar>
       ) : null}
 
       <CredibilityCard cr={res?.credibility} />
 
       {res?.holdout?.contaminated ? (
-        <div style={{
-          margin: '0 0 12px', padding: '8px 12px', borderRadius: 6,
-          background: 'rgba(245,158,11,0.10)', border: '1px solid rgba(245,158,11,0.35)',
-          color: '#f59e0b', fontSize: 12,
-        }}>
+        <NoteBar tone="amber" title="留出集">
           {res.holdout.note}——这段以后不能再当"没见过的数据"用。
-        </div>
+        </NoteBar>
       ) : null}
 
       {metrics?.benchmark_warning ? (
-        <div style={{
-          margin: '0 0 12px', padding: '8px 12px', borderRadius: 6,
-          background: 'rgba(245,158,11,0.10)', border: '1px solid rgba(245,158,11,0.35)',
-          color: '#f59e0b', fontSize: 12,
-        }}>
+        <NoteBar tone="amber" title="基准">
           {metrics.benchmark_warning}
-        </div>
+        </NoteBar>
       ) : null}
 
       {res?.data_bias?.note ? (
-        <div style={{
-          margin: '0 0 12px', padding: '8px 12px', borderRadius: 6,
-          background: isIdx ? 'rgba(139,92,246,0.10)' : 'rgba(245,158,11,0.10)',
-          border: `1px solid ${isIdx ? 'rgba(139,92,246,0.30)' : 'rgba(245,158,11,0.35)'}`,
-          color: isIdx ? '#c4b5fd' : '#f59e0b', fontSize: 12,
-        }}>
+        <NoteBar tone={isIdx ? 'violet' : 'amber'} title={isIdx ? '口径' : '数据缺口'}>
           {isIdx
-            ? <>口径：{res.data_bias.note}</>
-            : <>数据缺口：{res.data_bias.note}（缺 {res.data_bias.missing} 只，其中退市 {res.data_bias.missing_delisted} 只）</>}
-        </div>
+            ? res.data_bias.note
+            : <>{res.data_bias.note}（缺 {res.data_bias.missing} 只，其中退市 {res.data_bias.missing_delisted} 只）</>}
+        </NoteBar>
       ) : null}
 
       <div className="metric-grid">
@@ -318,7 +306,13 @@ export default function RunDetail() {
         <PositionChart timeline={timeline} />
       </Card>
 
-      <Card className="panel" title="净值与回撤" style={{ marginTop: 16 }}>
+      <Card className="panel" title="净值与回撤" style={{ marginTop: 16 }}
+        extra={
+          <span style={{ color: '#64748b', fontSize: 12 }}>
+            起点归一化为 1.00×，末值 {baseEquity ? (timeline[timeline.length - 1]?.equity / baseEquity).toFixed(2) : '—'}×
+            {baseBench ? ` / 基准 ${(timeline[timeline.length - 1]?.benchmark / baseBench).toFixed(2)}×` : ''}
+          </span>
+        }>
         <Chart option={option} height={420} />
         <div style={{ color: '#64748b', fontSize: 12 }}>
           {isIdx ? (
@@ -726,6 +720,37 @@ export default function RunDetail() {
           ]}
         />
       </Modal>
+    </div>
+  )
+}
+
+/**
+ * 口径说明条。详情页有六条同类提示（向量引擎、数据体检、成分口径、基准口径、留出集、
+ * 数据缺口），过去每条都是满框 + 饱和底色，连成一片后反而分不清哪条要紧。
+ * 改成左侧 3px 色条 + 一档更淡的底：颜色仍表示严重度，重量降一档。
+ */
+function NoteBar({ tone = 'amber', title, children }: {
+  tone?: 'red' | 'amber' | 'green' | 'blue' | 'violet'
+  title?: string
+  children: ReactNode
+}) {
+  const C = {
+    red: { fg: '#fca5a5', bg: 'rgba(239,68,68,0.06)', bar: '#ef4444' },
+    amber: { fg: '#fbbf24', bg: 'rgba(245,158,11,0.055)', bar: '#f59e0b' },
+    green: { fg: '#86efac', bg: 'rgba(34,197,94,0.05)', bar: '#22c55e' },
+    blue: { fg: '#93c5fd', bg: 'rgba(59,130,246,0.055)', bar: '#3b82f6' },
+    violet: { fg: '#c4b5fd', bg: 'rgba(139,92,246,0.055)', bar: '#8b5cf6' },
+  }[tone]
+  return (
+    <div style={{
+      display: 'flex', gap: 8, margin: '0 0 8px', padding: '7px 12px 7px 10px',
+      borderRadius: 4, background: C.bg, borderLeft: `3px solid ${C.bar}`,
+      color: C.fg, fontSize: 12, lineHeight: 1.7,
+    }}>
+      <div>
+        {title ? <b style={{ marginRight: 6, fontWeight: 600 }}>{title}</b> : null}
+        {children}
+      </div>
     </div>
   )
 }
