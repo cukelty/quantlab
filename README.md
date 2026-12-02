@@ -7,9 +7,10 @@
 ![react](https://img.shields.io/badge/React-18-61DAFB)
 ![license](https://img.shields.io/badge/license-MIT-green)
 
-![总览页](docs/images/overview.png)
-
-<p align="center"><sub>总览页 · 数据覆盖 / 最近一次回测净值 / 数据源状态 / 最近回测列表，一屏看完</sub></p>
+<p align="center">
+  <img src="docs/images/overview.png" alt="总览页" width="860"><br>
+  <sub>总览页 · 数据覆盖 / 收藏回测净值 / 数据源状态 / 最近回测列表，一屏看完</sub>
+</p>
 
 ---
 
