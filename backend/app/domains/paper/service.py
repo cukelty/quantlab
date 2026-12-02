@@ -111,7 +111,7 @@ def rebalance(aid: str) -> dict:
     from app.domains.market.service import resolve_universe
 
     symbols = [s.symbol for s in resolve_universe(universe)]
-    panel, keep = _load_data(symbols, "2015-01-01", date.today().isoformat())
+    panel, keep, _bias = _load_data(symbols, "2015-01-01", date.today().isoformat(), universe)
 
     module = loader.load_module(strategy_service.repo_path(sid), sid)
     strat = loader.instantiate(module, params)

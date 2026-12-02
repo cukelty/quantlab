@@ -6,6 +6,8 @@ IC 和分层分析才告诉你"这个信号本身有没有预测力、是不是�
 """
 from __future__ import annotations
 
+import math
+
 import numpy as np
 import pandas as pd
 
@@ -33,19 +35,53 @@ def ic_series(factor: pd.DataFrame, close_adj: pd.DataFrame, horizon: int = 5) -
     return pd.Series(rows, dtype=float).dropna()
 
 
-def summarize_ic(ic: pd.Series) -> dict:
+def newey_west_t(ic: pd.Series, lag: int) -> float | None:
+    """Newey-West 调整的 t 值。
+
+    为什么必须调整：horizon=5 时，t 日的 IC 用"t→t+5"的收益，t+1 日的 IC 用
+    "t+1→t+6"，两者重叠 4 天。IC 序列因此强自相关（实测 lag1 ≈ 0.72），
+    而 t = IR·√n 假设样本独立，会把显著性高估最多 √h 倍。
+
+    mom_20 在 hs300 上就是例子：naive t = −2.58（"显著"），NW(lag4) t = −1.48（不显著）。
+    """
+    if lag <= 0 or len(ic) < 3:
+        return None
+    x = ic.to_numpy(dtype=float)
+    n = x.size
+    m = float(x.mean())
+    d = x - m
+    gamma0 = float(d @ d) / n
+    # 常数序列的残差是浮点噪声，不是信号——直接拒掉，别算出 3.2 这种假 t
+    if gamma0 <= 1e-24 or float(np.std(x)) < 1e-12:
+        return None
+    acc = gamma0
+    for k in range(1, min(lag, n - 1) + 1):
+        w = 1.0 - k / (lag + 1.0)
+        acc += 2.0 * w * float(d[k:] @ d[:-k]) / n
+    if acc <= 0:
+        return None
+    se = math.sqrt(acc / n)
+    return m / se if se > 0 else None
+
+
+def summarize_ic(ic: pd.Series, horizon: int = 1) -> dict:
     if ic.empty:
         return {"days": 0, "ic_mean": None, "ic_std": None, "ir": None,
-                "t_stat": None, "positive_ratio": None, "ic_decay_note": None}
+                "t_stat": None, "t_stat_nw": None, "nw_lag": horizon - 1,
+                "positive_ratio": None, "ic_decay_note": None}
     mean, std = float(ic.mean()), float(ic.std(ddof=1) or 0.0)
     ir = mean / std if std > 0 else 0.0
     n = len(ic)
+    t_nw = newey_west_t(ic, horizon - 1)
     return {
         "days": n,
         "ic_mean": round(mean, 4),
         "ic_std": round(std, 4),
         "ir": round(ir, 3),
+        # t_stat 保留原口径（t = IR·√n），只用于和旧结果对照，别单独拿它下结论
         "t_stat": round(ir * np.sqrt(n), 2),
+        "t_stat_nw": round(t_nw, 2) if t_nw is not None else None,
+        "nw_lag": horizon - 1,
         "positive_ratio": round(float((ic > 0).mean()), 3),
     }
 
@@ -55,7 +91,7 @@ def ic_decay(factor: pd.DataFrame, close_adj: pd.DataFrame,
     """不同持有期的 IC，用来看"信号多久失效"。"""
     out = []
     for h in horizons:
-        s = summarize_ic(ic_series(factor, close_adj, h))
+        s = summarize_ic(ic_series(factor, close_adj, h), h)
         out.append({"horizon": h, **s})
     return out
 

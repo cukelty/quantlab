@@ -17,7 +17,9 @@ def analyze(factor: str, start: str, end: str, universe: str = "demo",
         label = library.FACTORS[factor].label
 
     symbols = [s.symbol for s in resolve_universe(universe)]
-    panel, used = _load_data(symbols, start, end)
+    # _load_data 返回 (panel, 有效标的, 偏差)；第三项这里是 bias，不影响 IC 计算，
+    # 但不接就会 ValueError——这个解包曾经长期错着，因子实验室整页 500。
+    panel, used, _bias = _load_data(symbols, start, end, universe)
     close_adj = panel["close_adj"]
 
     fv = (library.composite(factors, panel) if factors
@@ -35,7 +37,7 @@ def analyze(factor: str, start: str, end: str, universe: str = "demo",
         "end": str(close_adj.index[-1].date()),
         "horizon": horizon,
         "groups": groups,
-        "ic": analysis.summarize_ic(ic),
+        "ic": analysis.summarize_ic(ic, horizon),
         "ic_series": [{"date": str(d.date()), "ic": round(float(v), 4)}
                       for d, v in ic.items()],
         "ic_decay": analysis.ic_decay(fv, close_adj),

@@ -109,7 +109,11 @@ export default function FactorLab() {
     { title: '持有期(日)', dataIndex: 'horizon', width: 100 },
     { title: 'IC 均值', dataIndex: 'ic_mean', render: (v: number) => fmtNum(v, 4) },
     { title: 'IR', dataIndex: 'ir', render: (v: number) => fmtNum(v, 3) },
-    { title: 't 值', dataIndex: 't_stat', render: (v: number) => fmtNum(v, 2) },
+    { title: 't 值（naive）', dataIndex: 't_stat', render: (v: number) => fmtNum(v, 2) },
+    {
+      title: 't 值（NW 校正）', dataIndex: 't_stat_nw',
+      render: (v: number) => (v == null ? '—' : <strong>{fmtNum(v, 2)}</strong>),
+    },
     { title: '胜率(IC>0)', dataIndex: 'positive_ratio', render: (v: number) => fmtPct(v, 1) },
   ]
 
@@ -186,12 +190,17 @@ export default function FactorLab() {
             <Space direction="vertical" size={16} style={{ width: '100%' }}>
               <Card className="panel" title={`${result.label} · ${result.symbols} 只标的 · ${result.start} ~ ${result.end}`}>
                 <Row gutter={16}>
-                  <Col span={4}><Statistic title="IC 均值" value={fmtNum(result.ic.ic_mean, 4)} /></Col>
-                  <Col span={4}><Statistic title="IR" value={fmtNum(result.ic.ir, 3)} /></Col>
-                  <Col span={4}><Statistic title="t 值" value={fmtNum(result.ic.t_stat, 2)} /></Col>
-                  <Col span={4}><Statistic title="IC>0 占比" value={fmtPct(result.ic.positive_ratio, 1)} /></Col>
-                  <Col span={4}><Statistic title="样本天数" value={result.ic.days} /></Col>
-                  <Col span={4}>
+                  <Col xs={12} sm={8} lg={4}><Statistic title="IC 均值" value={fmtNum(result.ic.ic_mean, 4)} /></Col>
+                  <Col xs={12} sm={8} lg={4}><Statistic title="IR" value={fmtNum(result.ic.ir, 3)} /></Col>
+                  <Col xs={12} sm={8} lg={4}>
+                    <Statistic title="t 值 NW" value={fmtNum(nwT(result.ic), 2)} />
+                    <div style={{ color: '#6b7b96', fontSize: 11, marginTop: -4 }}>
+                      naive {fmtNum(result.ic.t_stat, 2)}
+                    </div>
+                  </Col>
+                  <Col xs={12} sm={8} lg={4}><Statistic title="IC>0 占比" value={fmtPct(result.ic.positive_ratio, 1)} /></Col>
+                  <Col xs={12} sm={8} lg={4}><Statistic title="样本天数" value={result.ic.days} /></Col>
+                  <Col xs={12} sm={8} lg={4}>
                     <div style={{ color: '#8b9bb8', fontSize: 12, marginBottom: 4 }}>分层结论</div>
                     <Tag color={result.layers.monotonicity.verdict.includes('无效') ? 'red' : 'green'}>
                       {result.layers.monotonicity.verdict}（ρ={fmtNum(result.layers.monotonicity.rank_corr, 2)}）
@@ -200,9 +209,19 @@ export default function FactorLab() {
                 </Row>
                 <Alert
                   style={{ marginTop: 14 }}
-                  type={Math.abs(result.ic.t_stat || 0) >= 2 && result.layers.monotonicity.rank_corr >= 0.5 ? 'success' : 'warning'}
+                  type={
+                    (Math.abs(nwT(result.ic)) >= 2 || Math.abs(result.layers.monotonicity.rank_corr || 0) >= 0.8)
+                    && Math.abs(result.layers.monotonicity.rank_corr || 0) >= 0.5
+                      ? 'success' : 'warning'
+                  }
                   showIcon
                   message={verdictText(result)}
+                  description={
+                    result.horizon > 1
+                      ? `${result.horizon} 日持有期的相邻样本重叠 ${result.horizon - 1} 天，IC 序列自相关，`
+                        + `t = IR·√n 会虚高。上面的判定已改用 Newey-West（滞后 ${result.horizon - 1} 期）。`
+                      : undefined
+                  }
                 />
               </Card>
 
@@ -246,10 +265,24 @@ export default function FactorLab() {
   )
 }
 
+// 显著性一律读 NW 口径；horizon=1 时后端返回 null，退回 naive
+const nwT = (o: any): number => o?.t_stat_nw ?? o?.t_stat ?? 0
+
 function verdictText(r: any) {
-  const t = Math.abs(r.ic.t_stat || 0)
-  const rho = r.layers.monotonicity.rank_corr || 0
-  if (t < 2) return 'IC 的 t 值未达 2，这个因子在这段区间内没有稳定预测力，不建议直接用于选股。'
-  if (rho < 0.5) return 'IC 显著但分层不单调：说明信号只在一端有效（或多空两端不对称），用的时候只取头部而非整段排序。'
-  return 'IC 显著且分层基本单调，方向一致：具备作为选股信号的初步条件，仍需样本外验证。'
+  const t = Math.abs(nwT(r.ic || {}))
+  const rho = Math.abs(r.layers.monotonicity.rank_corr || 0)
+  const icAbs = Math.abs(r.ic?.ic_mean || 0)
+  if (t >= 2 && rho >= 0.5) {
+    return 'IC 显著且分层单调，方向一致：具备作为选股信号的初步条件，仍需样本外验证。'
+  }
+  if (t < 2 && rho >= 0.7) {
+    // demo 池实测就是这样：IC 0.0205 / NW t 1.74，但 Q5 年化 22.6% vs Q1 1.5%、ρ=1.00。
+    // 日度秩相关被极端日稀释，分层（持有 5 日的组合收益）才是钱真正落地的地方。
+    return `IC 均值只有 ${icAbs.toFixed(4)}、NW 校正后 t 未过 2，但分层几乎完全单调（ρ=${rho.toFixed(2)}）：`
+      + '信号被少数极端日稀释，日度 IC 低估了它。这种因子别按 IC 判死刑，看头部组合能不能持续跑赢，再用样本外确认。'
+  }
+  if (t < 2) {
+    return 'IC 的 t 值（NW 校正后）未达 2，分层也不单调：这个因子在这段区间内没有稳定预测力，不建议直接用于选股。'
+  }
+  return 'IC 显著但分层不单调：说明信号只在一端有效（或多空两端不对称），用的时候只取头部而非整段排序。'
 }
