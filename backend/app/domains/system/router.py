@@ -6,7 +6,9 @@ import threading
 from fastapi import APIRouter, HTTPException
 from pydantic import BaseModel, Field
 
-from app.core.config import settings
+from datetime import datetime
+
+from app.core.config import PROJECT_DIR, settings
 from app.domains.backtest import service as bt
 from app.domains.backtest.rules import CostConfig
 from app.domains.market.storage import coverage
@@ -164,3 +166,16 @@ def remove_finding(finding_id: str):
     except KeyError as exc:
         raise HTTPException(404, str(exc)) from exc
     return {"ok": True}
+
+
+@router.get("/guide", summary="使用手册（Markdown 原文，给设置页渲染）")
+def get_guide():
+    p = PROJECT_DIR / "docs" / "25-user-guide.md"
+    if not p.exists():
+        raise HTTPException(404, "手册文件 docs/25-user-guide.md 不存在")
+    text = p.read_text(encoding="utf-8")
+    return {
+        "markdown": text,
+        "lines": text.count("\n") + 1,
+        "updated_at": datetime.fromtimestamp(p.stat().st_mtime).isoformat(timespec="seconds"),
+    }

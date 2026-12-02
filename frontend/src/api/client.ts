@@ -113,6 +113,7 @@ export const api = {
   updateFinding: (id: string, body: any) => put(`/api/system/findings/${id}`, body),
   deleteFinding: (id: string) => del(`/api/system/findings/${id}`),
   exportFindings: () => post('/api/system/findings/export'),
+  guide: () => get('/api/system/guide'),
   run: (id: string) => get(`/api/backtest/runs/${id}`),
   forkStrategy: (sid: string, newId: string) => post(`/api/strategy/${sid}/fork`, { new_id: newId }),
   deleteRun: (id: string) => del(`/api/backtest/runs/${id}`),

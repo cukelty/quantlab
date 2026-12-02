@@ -1,7 +1,8 @@
-import { ApiOutlined, GithubOutlined, IdcardOutlined, InfoCircleOutlined, LockOutlined, SyncOutlined } from '@ant-design/icons'
+import { ApiOutlined, BookOutlined, GithubOutlined, IdcardOutlined, InfoCircleOutlined, LockOutlined, SyncOutlined } from '@ant-design/icons'
 import { Alert, Button, Card, Descriptions, Form, Input, Modal, Popconfirm, Progress, Select, Space, Table, Tag, Typography, message } from 'antd'
 import { useEffect, useState } from 'react'
 import { api, auth } from '../api/client'
+import GuideDrawer from '../components/GuideDrawer'
 
 const TASK_LABEL: Record<string, string> = {
   'market.update': '更新行情',
@@ -54,6 +55,7 @@ export default function Settings() {
   const [open, setOpen] = useState(false)
   const [form] = Form.useForm()
   const [pwOpen, setPwOpen] = useState(false)
+  const [guideOpen, setGuideOpen] = useState(false)
   const [pwForm] = Form.useForm()
   const [resetUid, setResetUid] = useState<string | null>(null)
   const [profileForm] = Form.useForm()
@@ -311,6 +313,21 @@ export default function Settings() {
         ]} />
       </Card>
 
+      <Card className="panel" title="使用手册" style={{ marginBottom: 16 }}>
+        <Typography.Paragraph style={{ color: '#93a3c2', fontSize: 13 }}>
+          <BookOutlined /> 手册正文就是仓库里的 <code style={{ color: '#a9c2e8' }}>docs/25-user-guide.md</code>，
+          在页面上直接读，不另存一份。
+        </Typography.Paragraph>
+        <Space>
+          <Button type="primary" icon={<BookOutlined />} onClick={() => setGuideOpen(true)}>
+            打开使用手册
+          </Button>
+          <span style={{ color: '#64748b', fontSize: 12 }}>
+            改手册改 docs 里那个文件，刷新即生效
+          </span>
+        </Space>
+      </Card>
+
       <Card className="panel" title="接口与文档">
         <Typography.Paragraph style={{ color: '#93a3c2', fontSize: 13 }}>
           <ApiOutlined /> 自动生成的 OpenAPI 文档：<a href="/docs" target="_blank" rel="noreferrer">/docs</a>（Swagger UI），
@@ -325,6 +342,8 @@ export default function Settings() {
           把回测跑通、纸面验证过再谈实盘，是成本最低的顺序。
         </Typography.Paragraph>
       </Card>
+
+      <GuideDrawer open={guideOpen} onClose={() => setGuideOpen(false)} />
 
       <Modal
         title={resetUid ? '重置成员密码' : '修改我的密码'}
