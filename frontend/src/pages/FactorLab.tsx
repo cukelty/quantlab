@@ -105,6 +105,87 @@ export default function FactorLab() {
     }
   }, [result])
 
+  // 月度热力图：IC 均值压成一个数是看不出"哪几年活着"的，必须按年月摊开
+  const monthOption = useMemo(() => {
+    if (!result) return {}
+    const rows = result.ic_monthly || []
+    const years = rows.map((r: any) => String(r.year))
+    const data: any[] = []
+    rows.forEach((r: any, yi: number) => {
+      for (let m = 1; m <= 12; m++) {
+        const v = r[`m${m}`]
+        if (v !== null && v !== undefined) data.push([m - 1, yi, Math.round(v * 1000) / 1000])
+      }
+    })
+    const vals = data.map((d) => Math.abs(d[2]))
+    const cap = Math.max(0.15, Math.min(0.6, vals.length ? Math.max(...vals) : 0.3))
+    return {
+      backgroundColor: 'transparent',
+      animation: false,
+      tooltip: {
+        formatter: (p: any) => `${years[p.value[1]]} 年 ${p.value[0] + 1} 月<br/>IC 均值 ${p.value[2].toFixed(4)}`,
+      },
+      grid: { left: 56, right: 76, top: 12, bottom: 46 },
+      xAxis: {
+        type: 'category', data: ['1月', '2月', '3月', '4月', '5月', '6月', '7月', '8月', '9月', '10月', '11月', '12月'],
+        splitArea: { show: true }, axisLabel: { color: '#64748b' },
+      },
+      yAxis: { type: 'category', data: years, inverse: true, splitArea: { show: true }, axisLabel: { color: '#64748b' } },
+      visualMap: {
+        min: -cap, max: cap, calculable: false, orient: 'vertical', right: 6, top: 'middle',
+        textStyle: { color: '#64748b', fontSize: 10 },
+        inRange: { color: ['#ef4444', '#1e293b', '#22c55e'] },
+      },
+      series: [{
+        type: 'heatmap', data,
+        // 12 列在窄屏每格只有 30 多 px，硬写 0.12 会糊成一片；只标绝对值够大的
+        label: {
+          show: true, fontSize: 9, color: '#e2e8f0',
+          formatter: (p: any) => (Math.abs(p.value[2]) >= 0.08 ? p.value[2].toFixed(2) : ''),
+        },
+        emphasis: { itemStyle: { shadowBlur: 6, shadowColor: 'rgba(0,0,0,0.6)' } },
+      }],
+    }
+  }, [result])
+
+  // 分布直方图：均值会被肥尾拽走，形状才说明问题
+  const histOption = useMemo(() => {
+    if (!result) return {}
+    const h = result.ic_hist || {}
+    const bins = h.bins || []
+    return {
+      backgroundColor: 'transparent',
+      animation: false,
+      tooltip: {
+        trigger: 'axis',
+        formatter: (ps: any) => {
+          const b = bins[ps[0].dataIndex]
+          return `${b.lo} ~ ${b.hi}<br/>${b.count} 天`
+        },
+      },
+      grid: { left: 54, right: 18, top: 22, bottom: 34 },
+      xAxis: {
+        type: 'category',
+        data: bins.map((b: any) => b.lo.toFixed(2)),
+        axisLabel: { color: '#64748b', interval: Math.max(1, Math.floor(bins.length / 8)) },
+      },
+      yAxis: { type: 'value', splitLine: { lineStyle: { color: '#131d33' } }, axisLabel: { color: '#64748b' } },
+      series: [{
+        type: 'bar', barWidth: '92%',
+        data: bins.map((b: any) => ({
+          value: b.count,
+          itemStyle: { color: b.lo >= 0 ? '#22c55e' : '#ef4444', opacity: 0.8 },
+        })),
+        markLine: {
+          symbol: 'none', silent: true,
+          label: { color: '#f59e0b', fontSize: 10, formatter: '均值' },
+          lineStyle: { color: '#f59e0b', type: 'dashed' },
+          data: [{ xAxis: String(bins.findIndex((b: any) => b.lo <= h.mean && h.mean < b.hi)) }],
+        },
+      }],
+    }
+  }, [result])
+
   const decayColumns = [
     { title: '持有期(日)', dataIndex: 'horizon', width: 100 },
     { title: 'IC 均值', dataIndex: 'ic_mean', render: (v: number) => fmtNum(v, 4) },
@@ -229,6 +310,16 @@ export default function FactorLab() {
                 <Chart option={icOption} height={300} />
               </Card>
 
+              <Card
+                className="panel"
+                title="IC 月度热力图"
+              >
+                <div style={{ color: '#6b7b96', fontSize: 12, marginBottom: 8 }}>
+                  按年月摊开的 IC 均值。整行偏红说明那一年动量是反向的——全样本均值接近 0，往往就是红绿年份互相抵消。
+                </div>
+                <Chart option={monthOption} height={Math.max(150, (result.ic_monthly?.length || 6) * 34 + 70)} />
+              </Card>
+
               <Card className="panel" title={`分层净值（按因子值从低到高，每 ${result.horizon} 日调仓）`}>
                 <Chart option={layerOption} height={320} />
                 <Table
@@ -246,6 +337,21 @@ export default function FactorLab() {
                     { title: '最大回撤', dataIndex: 'max_drawdown', render: (v: number) => fmtPct(v) },
                   ]}
                 />
+              </Card>
+
+              <Card
+                className="panel"
+                title="IC 分布"
+                extra={
+                  result.ic_hist?.skew != null
+                    ? <span style={{ color: '#6b7b96', fontSize: 12 }}>
+                        偏度 {result.ic_hist.skew}　中位数 {fmtNum(result.ic_hist.median, 4)}　均值 {fmtNum(result.ic_hist.mean, 4)}
+                        {Math.abs(result.ic_hist.mean) > Math.abs(result.ic_hist.median) * 2 && '（均值被左尾拖走，看中位数）'}
+                      </span>
+                    : null
+                }
+              >
+                <Chart option={histOption} height={230} />
               </Card>
 
               <Card className="panel" title="IC 衰减：信号多久失效">

@@ -86,6 +86,50 @@ def summarize_ic(ic: pd.Series, horizon: int = 1) -> dict:
     }
 
 
+def ic_monthly(ic: pd.Series) -> list[dict]:
+    """按月聚合 IC 均值，给热力图用。
+
+    为什么要按月看：IC 均值把七年压成一个数，看不出"信号是在哪几年活的"。
+    mom_20 就是典型——全样本均值接近 0，但拆开看是少数几个年份在贡献，
+    其余年份在拖。按月看才知道该不该在这个市场状态里用它。
+    """
+    if ic.empty:
+        return []
+    idx = pd.DatetimeIndex(ic.index)
+    tab: dict[int, dict[int, float]] = {}
+    for (y, m), v in ic.groupby([idx.year, idx.month]).mean().items():
+        tab.setdefault(int(y), {})[int(m)] = round(float(v), 4)
+    rows = []
+    for y in sorted(tab):
+        row: dict = {"year": y}
+        for m in range(1, 13):
+            row[f"m{m}"] = tab[y].get(m)
+        vals = list(tab[y].values())
+        row["avg"] = round(sum(vals) / len(vals), 4) if vals else None
+        rows.append(row)
+    return rows
+
+
+def ic_histogram(ic: pd.Series, bins: int = 21) -> dict:
+    """IC 的分布形状。
+
+    均值单独看会骗人：动量类因子是典型右偏+肥左尾（崩盘日 IC 极负），
+    均值被拖成负的，但中位数接近 0、分层照样单调。直方图把这个说清楚。
+    """
+    if ic.empty:
+        return {"bins": [], "mean": None, "median": None, "skew": None}
+    v = ic.to_numpy(dtype=float)
+    counts, edges = np.histogram(v, bins=bins)
+    return {
+        "bins": [{"lo": round(float(edges[i]), 3), "hi": round(float(edges[i + 1]), 3),
+                  "count": int(counts[i])} for i in range(len(counts))],
+        "mean": round(float(v.mean()), 4),
+        "median": round(float(np.median(v)), 4),
+        "skew": round(float(pd.Series(v).skew()), 2) if v.size > 2 else None,
+        "positive_ratio": round(float((v > 0).mean()), 3),
+    }
+
+
 def ic_decay(factor: pd.DataFrame, close_adj: pd.DataFrame,
              horizons: tuple[int, ...] = (1, 3, 5, 10, 20)) -> list[dict]:
     """不同持有期的 IC，用来看"信号多久失效"。"""

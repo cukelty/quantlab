@@ -41,6 +41,8 @@ def analyze(factor: str, start: str, end: str, universe: str = "demo",
         "ic_series": [{"date": str(d.date()), "ic": round(float(v), 4)}
                       for d, v in ic.items()],
         "ic_decay": analysis.ic_decay(fv, close_adj),
+        "ic_monthly": analysis.ic_monthly(ic),
+        "ic_hist": analysis.ic_histogram(ic),
         "layers": {
             "nav": [{"date": str(d.date()), **{k: round(float(v), 4) for k, v in row.items()}}
                     for d, row in layered["nav"].iterrows()],

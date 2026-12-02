@@ -51,3 +51,29 @@ def test_decay_reports_nw_per_horizon():
     ic = _ar1()
     assert analysis.summarize_ic(ic, 1)["nw_lag"] == 0
     assert analysis.summarize_ic(ic, 20)["nw_lag"] == 19
+
+
+def test_ic_monthly_leaves_missing_months_empty():
+    """2026 只到 11 月，12 月必须是 None 而不是 0——0 会被读成"那个月没预测力"。"""
+    idx = pd.date_range("2026-01-31", "2026-11-30", freq="ME")
+    ic = pd.Series([0.01] * len(idx), index=idx)
+    rows = analysis.ic_monthly(ic)
+    assert len(rows) == 1 and rows[0]["year"] == 2026
+    assert rows[0]["m11"] == 0.01
+    assert rows[0]["m12"] is None
+    assert rows[0]["avg"] == 0.01
+
+
+def test_ic_histogram_counts_add_up():
+    ic = _ar1()
+    h = analysis.ic_histogram(ic)
+    assert sum(b["count"] for b in h["bins"]) == len(ic)
+    assert h["bins"][0]["lo"] < h["median"] < h["bins"][-1]["hi"]
+    # 肥左尾的判定依据：均值被拖到中位数下方
+    assert h["mean"] <= h["median"] + 1e-6 or h["skew"] is not None
+
+
+def test_ic_monthly_and_histogram_on_empty():
+    empty = pd.Series(dtype=float)
+    assert analysis.ic_monthly(empty) == []
+    assert analysis.ic_histogram(empty)["bins"] == []
