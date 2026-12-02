@@ -21,7 +21,8 @@ export default function Overview() {
     try {
       const d = await api.dashboard()
       setDash(d)
-      const ok = (d.recent_runs || []).find((r: any) => r.status === 'success')
+      // 收藏优先（后端已把 favorite 的挑出来），没有收藏才回落到最近一条成功回测。
+      const ok = d.featured_run || (d.recent_runs || []).find((r: any) => r.status === 'success')
       if (ok) setLatestRun(await api.run(ok.id))
     } catch (e: any) {
       message.error(e.message)
@@ -93,7 +94,7 @@ export default function Overview() {
                     hint={`${dash?.running_tasks ?? 0} 个任务执行中`} />
         </Col>
         <Col xs={12} md={6}>
-          <StatCard title="最近回测年化" value={metrics.annual_return !== undefined ? `${(metrics.annual_return * 100).toFixed(1)}%` : '—'}
+          <StatCard title={dash?.featured_run ? '收藏回测年化' : '最近回测年化'} value={metrics.annual_return !== undefined ? `${(metrics.annual_return * 100).toFixed(1)}%` : '—'}
                     icon={<RiseOutlined style={{ color: '#22c55e' }} />}
                     color={(metrics.annual_return ?? 0) >= 0 ? '#22c55e' : '#ef4444'}
                     hint={latestRun ? `${latestRun.strategy_id} · ${latestRun.start_date} 起` : '暂无回测'} />

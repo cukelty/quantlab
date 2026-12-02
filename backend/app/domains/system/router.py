@@ -72,6 +72,10 @@ def run_job(force: bool = True, universe: str | None = None, background: bool = 
 def dashboard():
     cov = coverage()
     runs = bt.list_runs(limit=5)
+    # 「最近表现」那张图默认跟最近一条成功回测走；但滚动跑实验时，最好的那条很快被
+    # 一条没调好的顶掉，首页就成了随机数。所以收藏优先：收藏了就用收藏的，没有才用最新的。
+    # 底部「最近回测」表仍然按时间倒序，两处口径分开，避免互相污染。
+    featured = bt.list_runs(limit=1, favorite_only=True)
     strategies = strategy.list_strategies()
     with get_db() as db:
         n_runs = db.execute("SELECT COUNT(*) c FROM runs").fetchone()["c"]
@@ -82,6 +86,7 @@ def dashboard():
         "runs": n_runs,
         "running_tasks": n_tasks,
         "recent_runs": runs,
+        "featured_run": featured[0] if featured else None,
         "latest_data": cov.get("end"),
     }
 
