@@ -1,0 +1,21 @@
+{
+  "id": "earnings_accel",
+  "name": "盈利加速（增速的二阶变化）",
+  "description": "不看股价只看财报：本季净利润同比相对上季的提升幅度，并要求营收同比为正做同向确认（只有利润加速而营收缩水，多半是费用调节而非真实景气）。PEAD 的横截面版本，持仓周期一个月，与动量类策略的低相关来自信息源不同而非参数不同。",
+  "market": "cn",
+  "freq": "1d",
+  "author": "system",
+  "tags": ["factor", "growth"],
+  "fundamentals": ["profit_yoy", "revenue_yoy"],
+  "params_schema": {
+    "type": "object",
+    "properties": {
+      "top_n": {"type": "integer", "title": "持仓只数", "default": 10, "minimum": 1, "maximum": 50},
+      "min_revenue_yoy": {"type": "number", "title": "营收同比下限（%）", "default": 0.0, "description": "只买营收仍在增长的标的；设成负数可以放宽到『营收没崩就行』"},
+      "rebalance": {"type": "string", "title": "调仓频率", "default": "monthly", "enum": ["daily", "weekly", "monthly"]}
+    },
+    "required": ["top_n", "rebalance"]
+  },
+  "created_at": "2026-12-02T21:00:00",
+  "updated_at": "2026-12-02T21:00:00"
+}

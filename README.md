@@ -147,19 +147,20 @@ class Strategy:
 - 信号在 `t` 日产生，引擎在 `t+1` 交易日**开盘**执行，天然无未来函数
 - 参数表单由 `meta.json` 的 JSON Schema 自动渲染，加参数前端零改动
 
-内置 13 个策略：
+内置 16 个策略：
 
 | 方向 | id |
 |---|---|
 | 动量 | `mom_20d`（20 日动量）、`mom_lowturn`（动量 + 低换手）、`risk_adj_mom`（动量/波动）、`trend_filter_mom`（净值在 MA60 上方才持仓） |
 | 状态切换 | `state_switch_mom`（沪深300 趋势 + 缓冲，牛市持有动量、熊市空仓） |
-| 反转 / 趋势 | `rsi_reversal`（RSI 超卖）、`dual_ma`（双均线） |
+| 反转 / 趋势 | `reversal_1m`（一月反转，带流动性下限）、`rsi_reversal`（RSI 超卖）、`dual_ma`（双均线） |
 | 低波 / 多因子 | `low_vol`（60 日波动升序）、`multi_factor`（三因子打分）、`value_quality`（PB + ROE） |
-| 财务 | `quality_value`（PIT 质量+成长） |
+| 财务 | `quality_value`（PIT 质量+成长）、`accrual_quality`（应计质量，利润的现金含量）、`earnings_accel`（盈利加速，增速的二阶变化） |
 | 指数择时 | `index_ma_timing`（指数 MA 择时，可跨市场比） |
 | 基线 | `buy_hold`（等权买入持有） |
 
-每个策略的已知结论见 [docs/25-user-guide.md](docs/25-user-guide.md#41-内置策略清单) 4.1 节。
+每个策略的已知结论见 [docs/25-user-guide.md](docs/25-user-guide.md#41-内置策略清单) 4.1 节；
+2026-12 新增的三个（以及为什么其中一个是负结果）见 [docs/31-strategy-library-expansion.md](docs/31-strategy-library-expansion.md)。
 
 细节与 ctx 全部接口见 [docs/04-strategy-spec.md](docs/04-strategy-spec.md)。
 

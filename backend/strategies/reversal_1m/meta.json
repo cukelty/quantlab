@@ -1,0 +1,21 @@
+{
+  "id": "reversal_1m",
+  "name": "一月反转（跌得多的）",
+  "description": "过去 N 日跌幅最大的一批，下个月更容易反弹。A 股散户占比高，一个月内的过度反应比成熟市场更明显。它在策略库里的价值不是收益高，而是与动量类呈负相关——真正需要它的时候，正是动量在回撤的时候。",
+  "market": "cn",
+  "freq": "1d",
+  "author": "system",
+  "tags": ["factor", "reversal"],
+  "params_schema": {
+    "type": "object",
+    "properties": {
+      "lookback": {"type": "integer", "title": "回看天数", "default": 20, "minimum": 3, "maximum": 120},
+      "top_n": {"type": "integer", "title": "持仓只数", "default": 10, "minimum": 1, "maximum": 50},
+      "min_amount": {"type": "number", "title": "日均成交额下限（元）", "default": 30000000, "description": "默认 3000 万。设成 0 可以看『不过滤流动性』的原始效应有多强，用来判断这个异象是不是只活在小票里"},
+      "rebalance": {"type": "string", "title": "调仓频率", "default": "monthly", "enum": ["daily", "weekly", "monthly"]}
+    },
+    "required": ["lookback", "top_n", "rebalance"]
+  },
+  "created_at": "2026-12-02T21:00:00",
+  "updated_at": "2026-12-02T21:00:00"
+}
