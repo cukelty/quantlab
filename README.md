@@ -7,6 +7,10 @@
 ![react](https://img.shields.io/badge/React-18-61DAFB)
 ![license](https://img.shields.io/badge/license-MIT-green)
 
+![总览页](docs/images/overview.png)
+
+<p align="center"><sub>总览页 · 数据覆盖 / 最近一次回测净值 / 数据源状态 / 最近回测列表，一屏看完</sub></p>
+
 ---
 
 ## 这是什么
@@ -17,12 +21,14 @@
 - **策略中心**：策略就是 Python 文件，内置 Monaco 编辑器，**保存即 Git 提交**，版本可 diff、可回滚
 - **回测中心**：A 股规则完整模拟（T+1 / 涨跌停 / 整手 / 停牌 / 成交量约束 / 费用 / 滑点），异步任务执行
 - **实验对比**：多回测并排对比、参数扫描（看参数平原，而非单点最优）
-- **因子实验室**：13 个内置因子 + 等权合成，看 IC / IR / t 值 / IC 衰减 / 分层单调性
+- **因子实验室**：13 个内置因子 + 等权合成，IC / IR / t 值（**Newey-West 校正**）/ IC 衰减 / 分层单调性 / 月度热力图 / 分布直方图
 - **验证工作台**：70-30 切分与滚动 walk-forward，输出"样本外保留率"，把过拟合自查变成流程
+- **结论墙**：研究结论单独成库，不再散落在对话和笔记里，可归档、可导出 Markdown
 - **纸面交易**：每天只走一步，检验信号在真实时间流里能不能落地（不投真钱）
-- **前端控制台**：React + Ant Design + ECharts 深色主题，演示级界面
+- **实盘清单**：把纸面信号变成可打印/可导出的**人工下单清单**，带七条风控与链式哈希审计（不连券商）
+- **前端控制台**：React + Ant Design + ECharts 深色主题，14 个页面
 
-明确不做：券商交易接口、分布式集群。这两件事在第二阶段。
+不做：券商 API 自动下单（只到"出清单、人工报单"这一层）、分布式集群。
 
 **从没打开过？先看 [docs/25-user-guide.md](docs/25-user-guide.md)** —— 那是操作手册，本页只是门面。
 
@@ -68,9 +74,10 @@ quantlab/
 │   │   │   ├── strategy/        #   策略：repository(文件+git) / templates / service
 │   │   │   ├── backtest/        #   回测：engine(逐日撮合) / engine_vec(向量化) / walkforward
 │   │   │   ├── experiment/      #   实验对比
-│   │   │   ├── factor/          #   因子库 / IC / 分层分析
+│   │   │   ├── factor/          #   因子库 / IC（含 Newey-West）/ 分层分析
 │   │   │   ├── paper/           #   纸面交易
-│   │   │   └── system/          #   健康检查、任务、仪表盘
+│   │   │   ├── live/            #   实盘清单：broker 抽象 / 风控 / 审计链 / 人工报单
+│   │   │   └── system/          #   健康检查、任务、仪表盘、结论墙
 │   │   ├── cli.py               # 命令行入口（fetch / status / backtest）
 │   │   └── main.py              # 装配层，只做路由挂载
 │   ├── strategies/              # 策略文件（git 管理）
@@ -90,6 +97,8 @@ React 控制台 ──REST/轮询──► FastAPI 装配层
                               ├── market   服务：取数、落库、质量校验
                               ├── strategy 服务：文件、schema、git 版本
                               ├── backtest 服务：任务提交、引擎、报告
+                              ├── factor  服务：因子、IC、分层
+                              ├── live    服务：清单预览、风控、审计
                               └── experiment 服务：对比、扫描
                                     │
                         DuckDB+Parquet（行情） / SQLite（元数据、任务、实验）
@@ -149,10 +158,42 @@ class Strategy:
 | 指数择时 | `index_ma_timing`（指数 MA 择时，可跨市场比） |
 | 基线 | `buy_hold`（等权买入持有） |
 
-每个策略的已知结论见 [docs/25-user-guide.md](docs/25-user-guide.md#41-内置策略清单) 4.1 节——
-其中 15 个信号在无条件横截面上没有一个按常规方向有效，这是当前研究最重要的结论。
+每个策略的已知结论见 [docs/25-user-guide.md](docs/25-user-guide.md#41-内置策略清单) 4.1 节。
 
 细节与 ctx 全部接口见 [docs/04-strategy-spec.md](docs/04-strategy-spec.md)。
+
+---
+
+## 因子与 IC（为什么不只看 t 值）
+
+因子实验室做三件事，第三件是最容易漏的：
+
+1. **IC 序列**：日度 Rank IC、胜率、中位数、ICIR
+2. **Newey-West 校正**：`horizon=5` 的日度 IC 相邻样本重叠 4 天，实测 lag1 自相关 **0.719**，
+   直接算 `t = IR·√n` 会高估显著性。`newey_west_t()` 取 `lag = horizon − 1`，每个持有期各自校正
+3. **IC 与分层打架时，谁说了算**
+
+第 3 点不是理论，是实测：
+
+| mom_20 @ hs300 | 值 |
+|---|---|
+| IC 均值 | −0.0123 |
+| naive t / NW t (lag=4) | −2.58 / **−1.48** |
+| 分层 Q5 / Q1 年化 | **30.0% / 17.0%** |
+| 分层夏普 Q5 / Q1 | 1.16 / 0.69 |
+
+IC 看着无效，头部组合却明显更强。原因是 IC 分布**肥左尾**：最差 −0.70，负值日平均 −0.179，正值日只有 +0.155。
+少数极端反转日把均值拽下去了，但没破坏排名。
+
+所以判定逻辑不看 t 一条腿：
+
+- NW t 显著 → 通过
+- NW 不显著 **但分层 ρ ≥ 0.7** → 提示"IC 被极端日稀释，看头部组合"
+- 两者都不行 → 判定无效
+
+配套还有**月度热力图**（缺月返回 `None` 而不是 0，否则会把没数据的月份画成"IC=0"）
+和**分布直方图**（21 箱、偏度、中位数），用来判断"是信号弱"还是"是分布歪"。
+完整六步判断顺序见手册第 8 章。
 
 ---
 
@@ -306,6 +347,28 @@ DSR、PBO、保留率、留出集是否被污染。一票降 C 的只有四类�
 
 详见 [docs/07-deploy.md](docs/07-deploy.md)。
 
+## 实盘清单（P0：不连券商）
+
+纸面交易告诉你"信号长什么样"，实盘清单告诉你"今天到底该报哪几笔"。这一层**故意不到券商**：
+
+```
+纸面账户 → 目标组合 → 与当前持仓的差额 → 风控 → 订单草稿 → 导出 CSV → 手工报单 → 回填成交价
+```
+
+- **同一套目标**：`paper` 与 `live` 共用 `plan_target()`，账面与实盘不会算出两个答案
+- **七条风控**（单笔 5 万 / 单日 20 万 / 单日 50 笔 / 单票 20% / 价格偏离 3% / 可用现金比例 / 自有仓位校验），
+  任何一条不过就整单拒绝，不做"部分放行"
+- **幂等**：每张单带 `client_order_id`，网络抖动重复提交不会变成两笔
+- **审计链**：每次预览/成交/撤单都写一条 `sha256(prev_hash | 规范化 JSON)`，只 append。
+  `GET /api/live/audit/verify` 回 `{"ok":true,"checked":16,"broken_at":null}`，改一个字就断链
+- **支持部分成交**：回填可填多笔价格+数量，按成交量加权均价入账
+- **CSV 可直接念**：导出的表就是给人照着敲的，不要求装任何客户端
+
+页面在「实盘清单」，`/api/live/*` 共 9 个端点。QMT 只读与自动下单在 [docs/29-live-trading-plan.md](docs/29-live-trading-plan.md) 里，
+**前提是先纸面跑够 30–90 天**，不是先接通道。
+
+---
+
 ## 每日定时任务
 
 收盘后自动往前跑，不用每天手点：
@@ -354,6 +417,18 @@ GET  /api/backtest/runs/{id}/capacity           资金容量（冲击成本）
 POST /api/backtest/sweep            参数扫描（异步，含 DSR 与 credibility）
 POST /api/backtest/walkforward      滚动验证（异步，含 PBO、保留率、credibility）
 GET  /api/experiment/compare        多回测对比
+
+POST /api/factors/analyze           单因子分析（IC / Newey-West t / 分层 / 月度 / 分布）
+GET  /api/factors                   因子列表
+
+POST /api/live/preview              生成今日订单草稿（过风控）
+GET  /api/live/orders               订单列表
+POST /api/live/orders/{id}/fill     回填成交（支持部分成交）
+POST /api/live/orders/{id}/cancel   撤单
+GET  /api/live/orders/{account_id}/export  导出 CSV
+GET  /api/live/audit                审计日志
+GET  /api/live/audit/verify         校验哈希链
+GET  /api/system/findings           结论墙
 ```
 
 任务模型：`POST` 返回 `task_id`，前端轮询 `GET /api/system/tasks/{id}` 拿 `progress` 和 `status`。
@@ -421,7 +496,9 @@ cd backend && .venv/bin/python -m app.cli fetch --universe demo --size 30
 大概率是这四点之一：复权处理、成交时点（开盘 vs 收盘）、费用/滑点、是否剔除退市股。本平台的每个假设都写在文档里。
 
 **Q：能实盘吗？**
-当前版本不接券商。建议先纸面跟踪 1–3 个月，再评估。
+**不能自动下单。** 现在做到「实盘清单」：纸面账户算出目标组合 → 与真实持仓取差 → 过七条风控 → 导出 CSV → 你在券商 App 里手工报单 → 回填成交价。
+这一步能覆盖 90% 的落地摩擦（停牌、涨跌停、手数、T+1 可用余额），且没有任何"程序替你按按钮"的风险。
+接 QMT 的三条路径与门槛写在 [docs/29-live-trading-plan.md](docs/29-live-trading-plan.md)，前置条件是纸面跑够 30–90 天。
 
 ---
 
@@ -434,6 +511,7 @@ cd backend && .venv/bin/python -m app.cli fetch --universe demo --size 30
 3. **稳健性**：看成本表里的 breakeven 倍数、资金 1M→50M，看结论在什么条件下崩掉（回测详情页）
 4. **样本外**：walk-forward，看保留率。保留率 < 0.5 基本等于拟合历史
 5. **纸面交易**：让它自己跑几天，看信号频率、下单手数、停牌与涨跌停的真实摩擦
+6. **实盘清单**：纸面稳了再切清单，先小资金手工报单，把"回填 vs 实际成交"的差记下来
 
 > 示例结论（30 只样例池，2019-01~2026-11）：`mom_20d` 样本内夏普 ~2.0，
 > walk-forward 样本外夏普为负，保留率 -0.43。**这不是 bug，是这类工具的用处**。
@@ -444,10 +522,14 @@ cd backend && .venv/bin/python -m app.cli fetch --universe demo --size 30
 
 - [x] Phase 1 数据层：多源接入、增量落库、质量校验
 - [x] Phase 2 回测：A 股规则、异步任务、报告、实验对比
-- [x] Phase 3 研究增强：因子库与 IC 分析、样本内外自动切分（walk-forward）、因子筛查与归因
+- [x] Phase 3 研究增强：因子库与 IC 分析（Newey-West 校正、月度热力图、分布）、walk-forward、归因
 - [x] Phase 4 纸面交易：每日信号、模拟持仓、日终定时任务
-- [x] Phase 5 部分：多用户与权限、分享链接、可信度评级
-- [ ] Phase 6 未做：港股/美股全量、实盘接口（须纸面 30–90 天）
+- [x] Phase 5 多用户与权限、分享链接、可信度评级、结论墙
+- [x] Phase 6 部分：
+  - [x] 实盘 P0（人工单清单 + 七条风控 + 哈希审计链）
+  - [x] 港股/美股可行性侦察：港股（新浪源 + 668 只港股通）可行，美股全量清单**无源** → [docs/27](docs/27-hk-us-feasibility.md)
+  - [ ] 港股全量校验（8 天计划，[docs/28](docs/28-hk-verification-plan.md)）
+  - [ ] QMT 只读 / 自动下单（须纸面 30–90 天，[docs/29](docs/29-live-trading-plan.md)）
 
 研究结论与待办见 [docs/24-state-split-result.md](docs/24-state-split-result.md)、[docs/06-roadmap.md](docs/06-roadmap.md)。
 
