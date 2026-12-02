@@ -81,14 +81,14 @@ def test_paper_account_requires_owner(sandbox):
     assert service.require_visible("acc1")["id"] == "acc1"
 
 
-# ---------------- 实盘：开了鉴权只有管理员能进 ----------------
+# ---------------- 实盘：全链校验只给管理员 ----------------
 
-def test_live_is_admin_only_when_auth_enabled(sandbox):
-    from app.domains.live.router import _require_access
+def test_audit_verify_is_admin_only(sandbox):
+    from app.domains.live.router import _require_admin
 
     # 单机模式（没有用户）不设门槛
     auth.set_current_user(None)
-    _require_access()
+    _require_admin()
 
     admin = auth.create_user("alice", "secret123")      # 第一个用户自动是管理员
     member = auth.create_user("bob", "secret123")
@@ -96,11 +96,11 @@ def test_live_is_admin_only_when_auth_enabled(sandbox):
 
     auth.set_current_user(member)
     with pytest.raises(HTTPException) as exc:
-        _require_access()
+        _require_admin()
     assert exc.value.status_code == 403
 
     auth.set_current_user(admin)
-    _require_access()
+    _require_admin()
 
 
 # ---------------- 静态托管：不能靠 ../ 读 dist 之外的文件 ----------------
@@ -115,3 +115,101 @@ def test_spa_does_not_serve_files_outside_dist():
         assert r.status_code == 200
         assert "全局配置" not in r.text          # 以前这里直接把源码吐出来了
         assert 'id="root"' in r.text             # 现在回落到前端入口
+
+
+# ---------------- 实盘：按账户归属，而不是一刀切管理员 ----------------
+
+def _insert_live_order(cid: str, account_id: str) -> None:
+    from app.infra.db import get_db
+
+    with get_db() as db:
+        db.execute(
+            """INSERT INTO live_orders(id,account_id,symbol,side,shares,ref_price,status,
+                                      signal_date,created_at,updated_at)
+               VALUES(?,?,?,?,?,?,?,?,?,?)""",
+            (cid, account_id, "600519", "buy", 100, 1500.0, "pending",
+             "2026-01-01", "2026-01-01T00:00:00", "2026-01-01T00:00:00"),
+        )
+
+
+def test_live_orders_and_audit_are_owner_scoped(sandbox):
+    from app.domains.live import audit as live_audit
+    from app.domains.live import service as live
+
+    auth.create_user("root", "secret123")              # 第一个用户是管理员
+    alice = auth.create_user("alice", "secret123")
+    bob = auth.create_user("bob", "secret123")
+
+    _insert_account("accA", alice["id"])
+    _insert_account("accB", bob["id"])
+    _insert_live_order("ordA", "accA")
+    _insert_live_order("ordB", "accB")
+    live_audit.append("preview", ref="accA", actor=alice["id"], detail={})
+    live_audit.append("fill", ref="ordA", actor=alice["id"], detail={})
+    live_audit.append("preview", ref="accB", actor=bob["id"], detail={})
+
+    auth.set_current_user(alice)
+    assert live.visible_refs() == ["accA", "ordA"]
+    seen = {e["ref"] for e in live_audit.list_entries(refs=live.visible_refs())}
+    assert seen == {"accA", "ordA"}
+
+    auth.set_current_user(bob)
+    with pytest.raises(ValueError):
+        live.orders("accA")
+    with pytest.raises(ValueError):
+        live.fill("ordA", 100, 1.0)
+
+    # 管理员视角：角色为 admin 即可（用户表非空，auth_required 为真）
+    auth.set_current_user({"id": "u_admin", "username": "admin2", "role": "admin"})
+    assert live.visible_refs() is None
+    refs = {e["ref"] for e in live_audit.list_entries()}
+    assert {"accA", "accB"} <= refs
+
+
+# ---------------- 会话：HttpOnly cookie + CSRF ----------------
+
+def test_login_sets_httponly_cookie_and_csrf_blocks_cross_origin(sandbox):
+    from fastapi.testclient import TestClient
+
+    from app.main import app
+
+    auth.create_user("alice", "secret123")
+    with TestClient(app) as c:
+        r = c.post("/api/auth/login", json={"username": "alice", "password": "secret123"})
+        assert r.status_code == 200
+        cookie = r.headers.get("set-cookie", "")
+        assert "ql_session=" in cookie and "HttpOnly" in cookie
+
+        # 同源写请求：放行（登出成功）
+        assert c.post("/api/auth/logout", headers={"Origin": "http://testserver"}).status_code == 200
+
+        # 重新登录后，跨站 Origin 的写请求必须被拒
+        c.post("/api/auth/login", json={"username": "alice", "password": "secret123"})
+        bad = c.post("/api/system/tasks/nope/cancel", headers={"Origin": "http://evil.example"})
+        assert bad.status_code == 403
+
+
+def test_first_admin_claims_legacy_rows(sandbox):
+    """建号前的单机数据（owner NULL / 'local'）归第一个管理员，之后对成员不可见。"""
+    from app.domains.paper import service as paper
+    from app.infra.db import get_db
+
+    with get_db() as db:
+        db.execute(
+            """INSERT INTO paper_accounts(id,strategy_id,params,universe,cash,created_at,updated_at,owner_id)
+               VALUES('legacy','buy_hold','{}','hs300',100000,'2026-01-01','2026-01-01',NULL)"""
+        )
+        db.execute("INSERT INTO runs(id,user_id,strategy_id,status,created_at) VALUES(?,?,?,?,?)",
+                   ("r_legacy", "local", "buy_hold", "success", "2026-01-01T00:00:00"))
+
+    u = auth.create_user("owner", "pw12345678")
+    assert u["role"] == "admin"
+
+    with get_db() as db:
+        assert db.execute("SELECT owner_id FROM paper_accounts WHERE id='legacy'").fetchone()[0] == u["id"]
+        assert db.execute("SELECT user_id FROM runs WHERE id='r_legacy'").fetchone()[0] == u["id"]
+
+    auth.set_current_user(_user("u_member", "member"))
+    assert paper.list_accounts() == []
+    with pytest.raises(ValueError):
+        paper.require_visible("legacy")

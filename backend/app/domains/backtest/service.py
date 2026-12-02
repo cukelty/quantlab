@@ -157,7 +157,8 @@ def _load_data(symbols: list[str], start: str, end: str,
 
     # 数据质量门禁：体检判 broken 的标的直接拦下（它们的"价格"本身就不可信），
     # warn 放行但把问题带进结果 —— 让人知道自己读的结论建立在什么数据上。
-    allowed, blocked, warns = audit.gate(symbols)
+    # 门禁按回测窗口判定：窗口之外的数据问题不否决这次回测
+    allowed, blocked, warns, ignored = audit.gate(symbols, start, end)
     if blocked:
         logger.warning("数据体检未通过，已排除 %d 只：%s", len(blocked), ",".join(blocked[:8]))
     if not allowed:
@@ -194,12 +195,16 @@ def _load_data(symbols: list[str], start: str, end: str,
     # 期间新纳入的票在它们进池之前也被当成候选，这是幸存者偏差里最难量化的一块，
     # 只能显式标记（docs/09 已列为"已声明的已知限制"，不做伪成分重建）。
     bias.update(_snapshot_flag(universe, start))
-    if blocked or warns:
+    if blocked or warns or ignored:
         bias["quality"] = {
             "blocked": blocked[:20], "blocked_n": len(blocked),
             "warn_n": len(warns), "warn_examples": warns[:5],
+            "window_scoped": True,
+            "ignored_outside_window": ignored[:20],
+            "ignored_n": len(ignored),
             "note": (f"{len(blocked)} 只因数据体检不通过被排除" if blocked else "")
-                    + (f"；{len(warns)} 只带告警放行（缺口/零成交等）" if warns else ""),
+                    + (f"；{len(warns)} 只带告警放行（缺口/零成交等）" if warns else "")
+                    + (f"；{len(ignored)} 只的体检问题在窗口外，已放行" if ignored else ""),
         }
     # ST 口径是近似的：名称表是"抓取当时的简称"，不是 PIT（docs/09 第 3 条已决定不追历史）。
     # 池里确实含 ST 时才提示，别让人以为 5% 涨跌停是精确的。

@@ -14,6 +14,7 @@ from app.domains.live.broker import OrderIntent
 from app.domains.live.manual import ManualBroker, list_orders, mark_filled
 from app.domains.live.risk import RiskContext, RiskLimits, check
 from app.domains.paper import service as paper
+from app.infra.db import get_db
 
 BROKER = ManualBroker()
 
@@ -26,9 +27,41 @@ def current_limits() -> RiskLimits:
     return RiskLimits()
 
 
+def _account_of_order(client_order_id: str) -> str:
+    with get_db() as db:
+        row = db.execute("SELECT account_id FROM live_orders WHERE id=?",
+                         (client_order_id,)).fetchone()
+    if not row:
+        raise ValueError("订单不存在")
+    return row["account_id"]
+
+
+def visible_account_ids() -> list[str] | None:
+    """当前会话能看的实盘账户；None 表示不受限（单机/管理员）。"""
+    from app.domains.auth import service as auth
+
+    if not auth.auth_required() or auth.is_admin():
+        return None
+    return [a["id"] for a in paper.list_accounts()]
+
+
+def visible_refs() -> list[str] | None:
+    """审计日志的可见 ref：自己的账户 + 这些账户的订单。None = 全量。"""
+    ids = visible_account_ids()
+    if ids is None:
+        return None
+    if not ids:
+        return []
+    ph = ",".join("?" for _ in ids)
+    with get_db() as db:
+        orders = [r["id"] for r in db.execute(
+            f"SELECT id FROM live_orders WHERE account_id IN ({ph})", ids)]
+    return ids + orders
+
+
 def preview(account_id: str, *, persist: bool = False, actor: str | None = None) -> dict:
     """算清单 + 过风控。persist=True 时落库成待执行订单（幂等键=日期+账户+代码+方向）。"""
-    acc = paper.get_account(account_id)
+    acc = paper.require_visible(account_id)
     raw_orders, meta = paper.plan_target(account_id)
 
     intents = [
@@ -97,15 +130,18 @@ def preview(account_id: str, *, persist: bool = False, actor: str | None = None)
 
 
 def fill(client_order_id: str, shares: int, price: float, *, actor: str | None = None) -> dict:
+    paper.require_visible(_account_of_order(client_order_id))
     return mark_filled(client_order_id, shares, price, actor=actor)
 
 
 def cancel(client_order_id: str, *, actor: str | None = None) -> None:
+    paper.require_visible(_account_of_order(client_order_id))
     BROKER.cancel(client_order_id)
     audit.append("cancel", ref=client_order_id, actor=actor, detail={})
 
 
 def orders(account_id: str, status: str | None = None, limit: int = 200) -> list[dict]:
+    paper.require_visible(account_id)
     return list_orders(account_id, status=status, limit=limit)
 
 
@@ -115,7 +151,7 @@ def reconcile(account_id: str, actual: dict[str, int], *, actor: str | None = No
     P0 阶段"实际持仓"需要人工填——这不是偷懒，是因为还没有券商接口。
     但即使人工填，也比完全不核对强：能发现"我以为买了、其实废单了"。
     """
-    local = {h["symbol"]: int(h["shares"]) for h in paper.get_account(account_id)["holdings"]}
+    local = {h["symbol"]: int(h["shares"]) for h in paper.require_visible(account_id)["holdings"]}
     symbols = sorted(set(local) | set(actual))
     diffs = [{"symbol": s, "local": local.get(s, 0), "actual": actual.get(s, 0),
               "diff": actual.get(s, 0) - local.get(s, 0)} for s in symbols

@@ -11,6 +11,7 @@ from pathlib import Path
 
 import asyncio
 import base64
+from urllib.parse import urlparse
 
 from fastapi import FastAPI, Request
 from fastapi.middleware.cors import CORSMiddleware
@@ -98,6 +99,19 @@ async def security_headers(request: Request, call_next):
     return resp
 
 
+def _same_origin(request: Request) -> bool:
+    """Origin/Referer 是否属于本站。没有这两个头（curl、同源 GET）视为通过。"""
+    raw = request.headers.get("origin") or request.headers.get("referer")
+    if not raw:
+        return True
+    parsed = urlparse(raw)
+    if parsed.netloc and parsed.netloc == request.headers.get("host", ""):
+        return True
+    return f"{parsed.scheme}://{parsed.netloc}".rstrip("/") in {
+        o.rstrip("/") for o in settings.cors_origins
+    }
+
+
 OPEN_PATHS = ("/api/system/health", "/favicon.ico")
 # /report 由 handler 自己校验分享 token，中间件不再重复拦
 OPEN_PREFIXES = ("/report/",)
@@ -119,13 +133,19 @@ async def access_control(request: Request, call_next):
     token = None
 
     header = request.headers.get("authorization", "")
-    if header.startswith("Bearer "):
-        token = header[7:].strip()
-    token = token or request.cookies.get("ql_session")
+    bearer = header[7:].strip() if header.startswith("Bearer ") else ""
+    cookie_token = request.cookies.get("ql_session") or ""
+    token = bearer or cookie_token
+    used_cookie = bool(cookie_token) and not bearer
 
     user = auth_svc.resolve_session(token)
     auth_svc.set_current_user(user)
     try:
+        # cookie 会话要防 CSRF：浏览器跨站发起的写请求带 Origin/Referer，必须同源。
+        # Bearer 不受影响（跨站脚本拿不到 Authorization）。
+        if used_cookie and request.method in ("POST", "PUT", "PATCH", "DELETE") \
+                and not _same_origin(request):
+            return JSONResponse({"detail": "跨站请求被拒绝"}, status_code=403)
         if path in OPEN_PATHS or path.startswith(OPEN_PREFIXES) or path.startswith("/api/auth/"):
             # /report 由 handler 自己校验分享 token；/api/auth 是登录入口本身
             if path.startswith("/report/") and not user:

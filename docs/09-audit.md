@@ -35,7 +35,11 @@
 | 21 | 低 | 每次重启补跑日终 | 当天 `partial` 时 `needs_catch_up()` 恒为真，重启一次跑一遍 | **已修**：失败重试加 1 小时冷却；有单测 |
 | 22 | 低 | 缺基础安全响应头 | 无 `nosniff`/`X-Frame-Options`/`Referrer-Policy` | **已修** |
 | 23 | 低 | `quality_value` 多声明 `revenue_yoy` | 代码只用 `roe`/`profit_yoy`，多加载一列 223 万行面板 | **已修** |
-| 24 | 中 | 数据质量门禁与回测窗口无关 | `datasets.quality` 按全历史体检：`000792` 的 468 天缺口在 2020–2021，却让它从 2022 年起的回测也被排除；补数据会改变历史结果 | 未修（待决策）：需让 `issues` 带缺口区间，按窗口重叠判定（docs/34 §3.3） |
+| 24 | 中 | 数据质量门禁与回测窗口无关 | `datasets.quality` 按全历史体检：`000792` 的 468 天缺口在 2020–2021，却让它从 2022 年起的回测也被排除；补数据会改变历史结果 | **已修**：`audit_frame` 产出 `spans`，`datasets.issue_spans` 存档；`gate(symbols,start,end)` 只拦与 `[start,end]` 相交的 broken。评审纠正了两点：引擎没有预热期（`load_panel` 用 `BETWEEN`）；000792 是真实复牌（停牌 468 天 + 放量 23 倍），改记 `resumption` warn。已回填 809 只，`000792`/`688615` 均 warn，hs300 回测 `window_scoped=true`、0 拦截 |
+| 25 | 低 | 结论墙是全局共享但界面没说明 | `findings.json` 无用户维度，多人部署时成员会误以为能看到别人私有笔记 | **已修**：`GET /api/findings` 返回 `scope:"global"`，页面顶部明示"所有账号共享，编辑会互相覆盖" |
+| 26 | 中 | 会话 token 存 `localStorage`，可被 XSS 读走 | 登录只返回 token，前端手写 `Authorization`；中间件里的 `ql_session` cookie 分支从未被使用 | **已修**：登录同时下发 `HttpOnly; SameSite=Lax` cookie；cookie 鉴权的写请求校验 Origin/Referer；Bearer 保留给脚本；前端改 `credentials:'same-origin'` |
+| 27 | 低 | 前端类型检查与 lint 不生效 | `strict:false` 且 `build` 用 `tsc -b --noCheck`；没有 ESLint | **已修**：`strict/noUnusedLocals/noUnusedParameters` 全开，`build` 真跑 `tsc`；ESLint 0 error / 270 warn（均为 `no-explicit-any`）。顺带修了 DataCenter 统计四个"—"的真 bug |
+| 28 | 中 | 实盘清单没有用户归属，只能一刀切给管理员 | `live_orders` 只挂 `account_id`，路由用 `_require_access()` 全员禁入；成员无法看自己的实盘 | **已修**：复用纸面账户 owner；preview/orders/fill/cancel/export 全过 `paper.require_visible`；审计按"自己的账户 + 这些账户的订单"在 SQL 层过滤；`verify` 仍管理员专属；首个管理员建立时把历史 `local/NULL` 数据划归给他 |
 
 ## 2. 已验证"不是问题"的（省得下次再怀疑一遍）
 

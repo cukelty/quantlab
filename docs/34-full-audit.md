@@ -154,13 +154,13 @@ SQLite 里 `LIMIT -1` 等于不限量。实测 `GET /api/backtest/runs?limit=-1`
 
 ## 5. 没修 / 需要拍板的
 
-| # | 项 | 为什么没修 |
+| # | 项 | 当时的判断 / 后续 |
 |---|---|---|
-| 24 | 质量门禁窗口无关（§3.3） | 要改体检落库结构（缺口区间），先定口径 |
-| 25 | 结论墙是全局 JSON，不按用户隔离 | 设计如此：单人研究笔记，十几条、要能手改；多人部署时应声明为"共享结论" |
-| 26 | 登录只发 token，`ql_session` cookie 是死代码 | 中间件读 cookie 但没有任何地方 `set_cookie`；不影响安全，属于清理项 |
-| 27 | 前端 `strict: false`、无 ESLint | 173 个 `any`，需要单独一轮 |
-| 28 | `live_orders` / `live_audit` 无 `user_id` | 本轮用"管理员专属"绕过；要 per-user 得迁移两张表 |
+| 24 | 质量门禁窗口无关（§3.3） | **已在 `docs/35` W1 修复**：`spans` + `issue_spans` + 窗口相交判定；评审纠正了"预热期"和"000792 是脏数据"两处误判 |
+| 25 | 结论墙是全局 JSON，不按用户隔离 | **已修（W2）**：保持共享设计，接口返回 `scope:"global"`，界面明确声明 |
+| 26 | 登录只发 token，`ql_session` cookie 是死代码 | **已修（W3）**：登录下发 HttpOnly cookie，cookie 写请求加 CSRF 校验，Bearer 兼容 |
+| 27 | 前端 `strict: false`、无 ESLint | **已修（W4）**：strict + lint 全开，build 真跑 tsc；270 个 any 暂为 warn |
+| 28 | `live_orders` / `live_audit` 无 `user_id` | **已修（W5）**：复用纸面账户 owner，不新增列；历史 `local/NULL` 归首个管理员 |
 | 3/13 | PIT 成分、单日快照噪声 | 老问题，见 `docs/09` #3/#13 与 `docs/32` §5，未变 |
 
 另外两条"看着像问题、实测不是"的，记下来省得下次再查：
@@ -182,6 +182,8 @@ SQLite 里 `LIMIT -1` 等于不限量。实测 `GET /api/backtest/runs?limit=-1`
 | 前端 | 404 页、实盘菜单按角色隐藏 |
 
 验收：`196 passed`（原 191 + 5）、`ruff` 干净、`npm run build` 通过、漏洞 curl 复现由"返回源码"变为"返回前端入口"。
+
+> 后续（`docs/35` 落地后）：`207 passed`、`ruff` 干净、`tsc`/ESLint 通过，五项整改完成。
 
 ---
 

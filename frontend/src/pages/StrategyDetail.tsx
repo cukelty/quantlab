@@ -2,7 +2,7 @@ import { ArrowLeftOutlined, BranchesOutlined, HistoryOutlined, PlayCircleOutline
 import Editor from '@monaco-editor/react'
 import {
   Alert, Button, Card, Col, DatePicker, Form, Input, InputNumber, Modal, Progress,
-  Row, Result, Space, Table, Tabs, Tag, message,
+  Row, Space, Table, Tabs, Tag, message,
 } from 'antd'
 import dayjs from 'dayjs'
 import { useEffect, useState } from 'react'

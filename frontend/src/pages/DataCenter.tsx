@@ -1,7 +1,7 @@
 import { CloudDownloadOutlined, DatabaseOutlined, SyncOutlined } from '@ant-design/icons'
 import {
   Button, Card, Col, DatePicker, Descriptions, Drawer, Form, InputNumber, Progress, Row, Select,
-  Space, Table, Tag, Tooltip, message,
+  Space, Table, Tag, message,
 } from 'antd'
 import dayjs from 'dayjs'
 import { useEffect, useState } from 'react'
@@ -17,7 +17,7 @@ export default function DataCenter() {
   const [fund, setFund] = useState<any>({})
   const [audit, setAudit] = useState<any>({})
   const [stats, setStats] = useState<any>(null)
-  const [synced, setSynced] = useState<any>(null)
+  const [, setSynced] = useState<any>(null)
   const [busy, setBusy] = useState('')
   const [idx, setIdx] = useState<any[]>([])
 
@@ -46,14 +46,16 @@ export default function DataCenter() {
   const [barsLoading, setBarsLoading] = useState(false)
 
   const load = async () => {
-    const [o, p, f, au, il] = await Promise.all([
-      api.marketOverview(), api.providers(), api.fundStatus(), api.auditSummary(), api.indexList(),
+    const [o, p, f, au, il, st] = await Promise.all([
+      api.marketOverview(), api.providers(), api.fundStatus(), api.auditSummary(),
+      api.indexList(), api.symbolStats(),
     ])
     setOverview(o)
     setProviders(p)
     setFund(f)
     setAudit(au)
     setIdx(il)
+    setStats(st)
   }
 
   useEffect(() => {

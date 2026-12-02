@@ -64,12 +64,24 @@ def append(action: str, *, ref: str | None = None, detail: dict | None = None,
             "detail": detail or {}, "prev_hash": prev_hash, "hash": h}
 
 
-def list_entries(limit: int = 200, action: str | None = None) -> list[dict]:
+def list_entries(limit: int = 200, action: str | None = None,
+                 refs: list[str] | None = None) -> list[dict]:
+    """refs=None 表示全量（管理员）；否则只取这些 ref 的条目。
+
+    过滤必须发生在 LIMIT 之前，否则成员看到的可能是一页全被滤掉的空列表。
+    """
     sql = "SELECT * FROM live_audit"
-    args: list = []
+    where, args = [], []
     if action:
-        sql += " WHERE action=?"
+        where.append("action=?")
         args.append(action)
+    if refs is not None:
+        if not refs:
+            return []
+        where.append(f"ref IN ({','.join('?' for _ in refs)})")
+        args.extend(refs)
+    if where:
+        sql += " WHERE " + " AND ".join(where)
     sql += " ORDER BY seq DESC LIMIT ?"
     args.append(max(1, min(limit, 1000)))
     with get_db() as db:

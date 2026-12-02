@@ -2,7 +2,7 @@ import { LockOutlined, UserOutlined } from '@ant-design/icons'
 import { Button, Card, Form, Input, Typography, message } from 'antd'
 import { useEffect, useState } from 'react'
 import { useNavigate, useSearchParams } from 'react-router-dom'
-import { api, auth } from '../api/client'
+import { api } from '../api/client'
 
 /**
  * 登录 / 首次建管理员。
@@ -26,7 +26,6 @@ export default function Login() {
         await api.createUser({ username: v.username, password: v.password, role: 'admin' })
       }
       const r = await api.login(v.username, v.password)
-      auth.set(r.token)
       message.success(`欢迎，${r.user.display_name || r.user.username}`)
       nav(sp.get('from') || '/', { replace: true })
     } catch (e: any) {

@@ -1,10 +1,11 @@
 """认证与用户管理接口。"""
 from __future__ import annotations
 
-from fastapi import APIRouter, HTTPException, Request
+from fastapi import APIRouter, HTTPException, Request, Response
 from pydantic import BaseModel, Field
 
 from app.domains.auth import service as auth
+from app.domains.auth.service import SESSION_TTL_HOURS
 
 router = APIRouter(prefix="/api/auth", tags=["账户"])
 
@@ -40,7 +41,7 @@ def status():
 
 
 @router.post("/login", summary="登录，返回会话 token")
-def login(body: LoginRequest, request: Request):
+def login(body: LoginRequest, request: Request, response: Response):
     """同一 IP + 用户名每分钟最多 5 次，超了等一会儿。
 
     pbkdf2 20 万轮本身有成本，但脚本无限重试照样能慢慢猜；
@@ -56,15 +57,23 @@ def login(body: LoginRequest, request: Request):
         auth.record_failure(key)
         raise HTTPException(401, str(e)) from e
     auth.clear_attempts(key)
+    # 会话放 HttpOnly cookie：前端不碰 token，XSS 也就偷不走；
+    # 响应体仍返回 token，给脚本/API 客户端用 Bearer。
+    response.set_cookie(
+        "ql_session", r["token"], max_age=SESSION_TTL_HOURS * 3600,
+        httponly=True, samesite="lax", path="/",
+        secure=request.url.scheme == "https",
+    )
     return r
 
 
 @router.post("/logout", summary="登出（作废当前会话）")
-def logout(request: Request, token: str | None = None):
+def logout(request: Request, response: Response, token: str | None = None):
     if not token:
         header = request.headers.get("authorization", "")
         token = header[7:].strip() if header.startswith("Bearer ") else request.cookies.get("ql_session")
     auth.logout(token)
+    response.delete_cookie("ql_session", path="/")
     return {"ok": True}
 
 

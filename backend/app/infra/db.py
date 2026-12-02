@@ -178,7 +178,8 @@ CREATE TABLE IF NOT EXISTS datasets (
     rows        INTEGER,
     source      TEXT,
     quality     TEXT,            -- ok | warn | broken
-    issues      TEXT,            -- 体检发现的问题（JSON 列表），回测前会看这个
+    issues      TEXT,            -- 体检发现的问题（JSON 列表），给人看
+    issue_spans TEXT,            -- 问题发生的日期区间（JSON），门禁按回测窗口判断
     updated_at  TEXT,
     PRIMARY KEY (market, freq, symbol)
 );
@@ -273,6 +274,9 @@ def _migrate(conn: sqlite3.Connection) -> None:
     ds_cols = {r["name"] for r in conn.execute("PRAGMA table_info(datasets)").fetchall()}
     if "issues" not in ds_cols:
         conn.execute("ALTER TABLE datasets ADD COLUMN issues TEXT")
+    # 老库补 spans 列：没有 spans 的记录会退回"整段拦截"，不会因此放松
+    if "issue_spans" not in ds_cols:
+        conn.execute("ALTER TABLE datasets ADD COLUMN issue_spans TEXT")
 
     # 收藏与研究主题标签：155 条记录靠翻页找太慢，需要"这条属于哪个研究"的抓手。
     if "favorite" not in cols:

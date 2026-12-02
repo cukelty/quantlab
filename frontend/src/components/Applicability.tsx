@@ -36,7 +36,7 @@ const detail = (app: any) => (
 
 export function ApplicabilityTag({ app }: { app?: any }) {
   if (!app?.verdict) return null
-  const v = VERDICT[app.verdict] || { label: app.verdict, bar: '#94a3b8' }
+  const v = VERDICT[app.verdict] || { color: '#94a3b8', label: app.verdict, bar: '#94a3b8' }
   return (
     <Tooltip title={detail(app)}>
       <Tag color={v.color} style={{ fontSize: 11, margin: 0 }}>{v.label}</Tag>
@@ -46,7 +46,7 @@ export function ApplicabilityTag({ app }: { app?: any }) {
 
 export function ApplicabilityBar({ app }: { app?: any }) {
   if (!app?.summary) return null
-  const v = VERDICT[app.verdict] || { label: app.verdict, bar: '#94a3b8' }
+  const v = VERDICT[app.verdict] || { color: '#94a3b8', label: app.verdict, bar: '#94a3b8' }
   return (
     <div style={{
       display: 'flex', gap: 8, margin: '0 0 10px', padding: '8px 12px', borderRadius: 4,

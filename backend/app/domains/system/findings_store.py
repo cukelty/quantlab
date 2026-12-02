@@ -199,7 +199,8 @@ def _write(data: dict) -> None:
 def list_findings() -> dict:
     with _LOCK:
         data = _read()
-    return {"items": data["items"], "updated_at": data.get("updated_at")}
+    # 结论是全局共享的研究笔记，没有用户维度；显式声明，避免多人部署时误解
+    return {"items": data["items"], "updated_at": data.get("updated_at"), "scope": "global"}
 
 
 def create_finding(payload: dict) -> dict:

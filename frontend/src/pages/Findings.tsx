@@ -16,6 +16,7 @@ const GROUPS: Verdict[] = ['no', 'yes', 'open']
  */
 export default function Findings() {
   const [items, setItems] = useState<Finding[]>([])
+  const [scope, setScope] = useState<string>('global')
   const [loading, setLoading] = useState(true)
   const [editing, setEditing] = useState<Finding | 'new' | null>(null)
   const [saving, setSaving] = useState(false)
@@ -24,7 +25,7 @@ export default function Findings() {
   const load = useCallback(() => {
     setLoading(true)
     api.findings()
-      .then((d: any) => setItems(d.items || []))
+      .then((d: any) => { setItems(d.items || []); setScope(d.scope || 'global') })
       .catch(() => message.error('结论加载失败'))
       .finally(() => setLoading(false))
   }, [])
@@ -87,6 +88,7 @@ export default function Findings() {
             每一条都带可复核的数字和文档出处。<b style={{ color: '#e2e8f0' }}>先看「证伪」</b>——
             已经证明不成立的东西，不要再试第二遍。
             <div style={{ color: '#5d6c8a', fontSize: 12, marginTop: 4 }}>
+              {scope === 'global' && <>全局共享：所有账号看到同一份结论，编辑会互相覆盖。 </>}
               存在 <code style={{ color: '#7c8aa5' }}>data/meta/findings.json</code>，页面上就能改。
               规则：一条结论必须有 t 值 / ρ / 年化，以及能追到的文档出处（后端会拦空 evidence）。
             </div>

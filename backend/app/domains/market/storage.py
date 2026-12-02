@@ -55,15 +55,16 @@ def upsert_bars(market: str, freq: str, symbol: str, df: pd.DataFrame, source: s
     graded = audit_mod.audit_frame(df, symbol)
     quality = graded["grade"]
     issues = json.dumps(graded["issues"], ensure_ascii=False)
+    spans = json.dumps(graded.get("spans") or [], ensure_ascii=False)
     with get_db() as db:
         db.execute(
-            """INSERT INTO datasets(market,freq,symbol,start_date,end_date,rows,source,quality,issues,updated_at)
-               VALUES(?,?,?,?,?,?,?,?,?,datetime('now'))
+            """INSERT INTO datasets(market,freq,symbol,start_date,end_date,rows,source,quality,issues,issue_spans,updated_at)
+               VALUES(?,?,?,?,?,?,?,?,?,?,datetime('now'))
                ON CONFLICT(market,freq,symbol) DO UPDATE SET
                  start_date=excluded.start_date, end_date=excluded.end_date, rows=excluded.rows,
                  source=excluded.source, quality=excluded.quality, issues=excluded.issues,
-                 updated_at=excluded.updated_at""",
-            (market, freq, symbol, start, end, len(df), source, quality, issues),
+                 issue_spans=excluded.issue_spans, updated_at=excluded.updated_at""",
+            (market, freq, symbol, start, end, len(df), source, quality, issues, spans),
         )
     return {"symbol": symbol, "rows": int(len(df)), "start": start, "end": end,
             "quality": quality, "issues": graded["issues"]}

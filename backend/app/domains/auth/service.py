@@ -95,7 +95,8 @@ def create_user(username: str, password: str, role: str = "member",
         raise ValueError("用户名至少 2 个字符")
     if role not in ROLES:
         raise ValueError(f"角色必须是 {ROLES}")
-    if count_users() == 0:
+    first_user = count_users() == 0
+    if first_user:
         role = "admin"                       # 第一个用户必然是管理员
     uid = "u_" + secrets.token_hex(6)
     with get_db() as db:
@@ -108,6 +109,14 @@ def create_user(username: str, password: str, role: str = "member",
             (uid, username, display_name or username, hash_password(password), role,
              datetime.now().isoformat(timespec="seconds")),
         )
+        if first_user:
+            # 建号前是"单机模式"：所有历史数据没有归属。第一个管理员就是这台机器的主人，
+            # 把 runs/paper_accounts 的 local/NULL 记录划给他——否则这些记录会对所有成员可见。
+            db.execute("UPDATE runs SET user_id=? WHERE user_id IS NULL OR user_id='local'", (uid,))
+            db.execute(
+                "UPDATE paper_accounts SET owner_id=? WHERE owner_id IS NULL OR owner_id='local'",
+                (uid,),
+            )
     return {"id": uid, "username": username, "role": role,
             "display_name": display_name or username}
 

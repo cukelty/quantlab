@@ -1,15 +1,14 @@
 /** 后端 API 封装。约定：所有请求走 /api（开发态由 vite 代理到 8000）。 */
 
 const BASE = ''
-const TOKEN_KEY = 'ql_token'
 
+/**
+ * 会话走 HttpOnly cookie，前端不保存 token，也就没有"XSS 偷 localStorage"这条路。
+ * 401 时统一跳登录页，避免每个页面各写一遍。
+ */
 export const auth = {
-  token: () => localStorage.getItem(TOKEN_KEY) || '',
-  set: (t: string) => localStorage.setItem(TOKEN_KEY, t),
-  clear: () => localStorage.removeItem(TOKEN_KEY),
-  /** 未登录时会话过期：统一在这里跳登录页，避免每个页面各写一遍 */
+  clear: () => {},
   onUnauthorized: () => {
-    auth.clear()
     if (!location.pathname.startsWith('/login')) {
       location.href = `/login?from=${encodeURIComponent(location.pathname)}`
     }
@@ -17,12 +16,9 @@ export const auth = {
 }
 
 async function req<T = any>(path: string, init?: RequestInit): Promise<T> {
-  const token = auth.token()
   const res = await fetch(BASE + path, {
-    headers: {
-      'Content-Type': 'application/json',
-      ...(token ? { Authorization: `Bearer ${token}` } : {}),
-    },
+    credentials: 'same-origin',
+    headers: { 'Content-Type': 'application/json', ...(init?.headers || {}) },
     ...init,
   })
   if (res.status === 401 && !path.startsWith('/api/auth/')) {
@@ -74,6 +70,7 @@ export const api = {
   providers: () => get('/api/market/providers'),
   marketOverview: () => get('/api/market/overview'),
   symbols: (universe = 'demo') => get(`/api/market/symbols?universe=${universe}`),
+  symbolStats: () => get('/api/market/symbols/stats'),
   bars: (symbol: string, start = '1990-01-01', end = '2099-12-31') =>
     get(`/api/market/bars?symbol=${symbol}&start=${start}&end=${end}`),
   updateData: (body: any) => post('/api/market/update', body),
@@ -131,7 +128,6 @@ export const api = {
   capacity: (id: string) => get(`/api/backtest/runs/${id}/capacity`),
 
   // 标的域 / 定时任务 / 分享
-  symbolsStats: () => get('/api/market/symbols/stats'),
   syncSymbols: () => post('/api/market/symbols/sync'),
   snapshotUniverse: (indexCode = '000300') => post(`/api/market/universe/snapshot?index_code=${indexCode}`),
   indexList: () => get('/api/market/index/list'),

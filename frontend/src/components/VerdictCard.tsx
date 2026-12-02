@@ -78,7 +78,7 @@ export default function VerdictCard({ res, metrics }: { res: any; metrics: any }
         {' '}年化 {pct(v.annTotal)}，累计 {pct(v.total)}。
         {concentration ? (
           <span style={{ color: '#fbbf24' }}>
-            {' '}但 <b>{v.best.year} 一年就贡献 {pct(v.best.ret)}</b>，
+            {' '}但 <b>{v.best!.year} 一年就贡献 {pct(v.best!.ret)}</b>，
             剔除后年化只剩 <b>{pct(v.annExBest)}</b>——这个结果不能当成"每年都能赚这么多"。
           </span>
         ) : (

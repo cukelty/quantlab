@@ -73,7 +73,7 @@ export default function FactorLab() {
         },
         {
           type: 'line', smooth: true, showSymbol: false,
-          data: pts.map((p: any, i: number) =>
+          data: pts.map((_p: any, i: number) =>
             pts.slice(Math.max(0, i - 59), i + 1).reduce((a: number, b: any) => a + b.ic, 0) /
             Math.min(60, i + 1)),
           lineStyle: { width: 2, color: '#f59e0b' }, name: '60日滚动均值',
@@ -356,7 +356,7 @@ export default function FactorLab() {
                 extra={
                   result.ic_hist?.skew != null
                     ? <span style={{ color: '#6b7b96', fontSize: 12 }}>
-                        偏度 {result.ic_hist.skew}　中位数 {fmtNum(result.ic_hist.median, 4)}　均值 {fmtNum(result.ic_hist.mean, 4)}
+                        偏度 {result.ic_hist.skew}{"\u3000"}中位数 {fmtNum(result.ic_hist.median, 4)}{"\u3000"}均值 {fmtNum(result.ic_hist.mean, 4)}
                         {Math.abs(result.ic_hist.mean) > Math.abs(result.ic_hist.median) * 2 && '（均值被左尾拖走，看中位数）'}
                       </span>
                     : null

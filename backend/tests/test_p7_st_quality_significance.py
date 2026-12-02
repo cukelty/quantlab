@@ -140,7 +140,7 @@ def test_gate_blocks_broken_keeps_warn(sandbox):
                    VALUES('cn','1d',?,?,?,?,?)""",
                 (sym, grade, str(issues).replace("'", '"'), 100, "2026-01-01"),
             )
-    allowed, blocked, warns = audit.gate(["600000", "600001", "600002"])
+    allowed, blocked, warns, _ignored = audit.gate(["600000", "600001", "600002"])
     assert allowed == ["600000", "600001"]
     assert blocked == ["600002"]
     assert warns and warns[0]["symbol"] == "600001"

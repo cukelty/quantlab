@@ -97,8 +97,7 @@ export default function App() {
           selectedKeys={[selected]}
           style={{ borderInlineEnd: 'none', padding: '4px 10px' }}
           onClick={(e) => nav(e.key)}
-          items={NAV.filter((n) => n.key !== '/live' || me?.role === 'admin' || !me?.authenticated)
-            .map((n) => ({ key: n.key, icon: n.icon, label: n.label }))}
+          items={NAV.map((n) => ({ key: n.key, icon: n.icon, label: n.label }))}
         />
         <div style={{ position: 'absolute', bottom: 18, left: 18, right: 18, color: '#5d6c8a', fontSize: 11.5 }}>
           <FundOutlined /> 数据更新至
