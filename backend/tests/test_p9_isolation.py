@@ -149,8 +149,8 @@ def test_live_orders_and_audit_are_owner_scoped(sandbox):
     live_audit.append("preview", ref="accB", actor=bob["id"], detail={})
 
     auth.set_current_user(alice)
-    assert live.visible_refs() == ["accA", "ordA"]
-    seen = {e["ref"] for e in live_audit.list_entries(refs=live.visible_refs())}
+    assert live.visible_account_ids() == ["accA"]
+    seen = {e["ref"] for e in live_audit.list_entries(accounts=live.visible_account_ids())}
     assert seen == {"accA", "ordA"}
 
     auth.set_current_user(bob)
@@ -161,7 +161,7 @@ def test_live_orders_and_audit_are_owner_scoped(sandbox):
 
     # 管理员视角：角色为 admin 即可（用户表非空，auth_required 为真）
     auth.set_current_user({"id": "u_admin", "username": "admin2", "role": "admin"})
-    assert live.visible_refs() is None
+    assert live.visible_account_ids() is None
     refs = {e["ref"] for e in live_audit.list_entries()}
     assert {"accA", "accB"} <= refs
 
@@ -188,6 +188,13 @@ def test_login_sets_httponly_cookie_and_csrf_blocks_cross_origin(sandbox):
         bad = c.post("/api/system/tasks/nope/cancel", headers={"Origin": "http://evil.example"})
         assert bad.status_code == 403
 
+        # 没有 Origin 也不能靠 Sec-Fetch-Site=cross-site 蒙混过关
+        bad2 = c.post("/api/system/tasks/nope/cancel", headers={"Sec-Fetch-Site": "cross-site"})
+        assert bad2.status_code == 403
+
+        # 浏览器同源写请求放行
+        assert c.post("/api/auth/logout", headers={"Sec-Fetch-Site": "same-origin"}).status_code == 200
+
 
 def test_first_admin_claims_legacy_rows(sandbox):
     """建号前的单机数据（owner NULL / 'local'）归第一个管理员，之后对成员不可见。"""
@@ -213,3 +220,34 @@ def test_first_admin_claims_legacy_rows(sandbox):
     assert paper.list_accounts() == []
     with pytest.raises(ValueError):
         paper.require_visible("legacy")
+
+
+def test_live_audit_filters_before_limit(sandbox):
+    """全局 200 条之后，成员仍要能看到自己的旧条目；过滤必须下推到 SQL。"""
+    from app.domains.live import audit as live_audit
+
+    _insert_account("accA", "u_alice")
+    live_audit.append("preview", ref="accA", detail={"n": 1}, actor="u_alice")
+    for i in range(250):
+        live_audit.append("preview", ref="other", detail={"i": i}, actor="u_other")
+
+    rows = live_audit.list_entries(limit=50, accounts=["accA"])
+    assert [r["ref"] for r in rows] == ["accA"]
+
+
+def test_findings_delete_is_admin_only(sandbox):
+    """共享结论允许协作编辑，但删除只给管理员。"""
+    from app.domains.system.router import remove_finding
+
+    auth.create_user("admin", "secret123")   # 第一个用户是管理员
+    bob = auth.create_user("bob", "secret123")
+
+    auth.set_current_user({"id": bob["id"], "username": "bob", "role": "member"})
+    with pytest.raises(HTTPException) as exc:
+        remove_finding("does-not-exist")
+    assert exc.value.status_code == 403
+
+    auth.set_current_user({"id": "u_admin", "username": "admin", "role": "admin"})
+    with pytest.raises(HTTPException) as exc:
+        remove_finding("does-not-exist")
+    assert exc.value.status_code == 404

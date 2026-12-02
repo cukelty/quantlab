@@ -5,8 +5,9 @@ export default defineConfig({
   plugins: [react()],
   server: {
     port: 5173,
+    // 保留浏览器原始 Host（localhost:5173），后端据此判定同源；改 Host 会让 cookie 写请求 403。
     proxy: {
-      '/api': { target: 'http://127.0.0.1:8000', changeOrigin: true },
+      '/api': { target: 'http://127.0.0.1:8000', changeOrigin: false },
     },
   },
   build: {

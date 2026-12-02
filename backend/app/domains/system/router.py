@@ -9,6 +9,7 @@ from pydantic import BaseModel, Field
 from datetime import datetime
 
 from app.core.config import PROJECT_DIR, settings
+from app.domains.auth import service as auth
 from app.domains.backtest import service as bt
 from app.domains.backtest.rules import CostConfig
 from app.domains.market.storage import coverage
@@ -166,6 +167,9 @@ def export_findings_md():
 
 @router.delete("/findings/{finding_id}", summary="删一条结论")
 def remove_finding(finding_id: str):
+    # 结论是共享的，编辑可以协作，删除是破坏性动作——只给管理员。
+    if auth.auth_required() and not auth.is_admin():
+        raise HTTPException(403, "仅管理员可删除结论")
     try:
         findings_store.delete_finding(finding_id)
     except KeyError as exc:

@@ -69,10 +69,12 @@ def login(body: LoginRequest, request: Request, response: Response):
 
 @router.post("/logout", summary="登出（作废当前会话）")
 def logout(request: Request, response: Response, token: str | None = None):
-    if not token:
-        header = request.headers.get("authorization", "")
-        token = header[7:].strip() if header.startswith("Bearer ") else request.cookies.get("ql_session")
-    auth.logout(token)
+    """作废旧会话。Bearer 和 cookie 可能各是一个 token，两个都作废，避免"登出了还有一条活着"。"""
+    header = request.headers.get("authorization", "")
+    bearer = header[7:].strip() if header.startswith("Bearer ") else ""
+    tokens = {t for t in (token, bearer, request.cookies.get("ql_session")) if t}
+    for t in tokens:
+        auth.logout(t)
     response.delete_cookie("ql_session", path="/")
     return {"ok": True}
 

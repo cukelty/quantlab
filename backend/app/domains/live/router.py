@@ -80,7 +80,7 @@ def get_export(account_id: str) -> dict:
 @router.get("/audit")
 def get_audit(limit: int = 200, action: str | None = None) -> list[dict]:
     # 非管理员只看自己账户（及其订单）的条目；过滤在 SQL 里做，不受 LIMIT 影响
-    return audit_store.list_entries(limit=limit, action=action, refs=service.visible_refs())
+    return audit_store.list_entries(limit=limit, action=action, accounts=service.visible_account_ids())
 
 
 @router.get("/audit/verify")

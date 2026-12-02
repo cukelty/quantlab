@@ -22,6 +22,8 @@ class Settings(BaseSettings):
     app_version: str = "0.1.0"
     debug: bool = False   # 默认关：DEBUG 会把 urllib3 每个请求都打出来，日志一天几十兆
     cors_origins: list[str] = ["http://localhost:5173", "http://127.0.0.1:5173"]
+    # CSRF 同源判定额外的可信源（反代把 Host 改掉时才需要）。开发态 Vite 代理保留 Host，不需要这里配。
+    csrf_trusted_origins: list[str] = []
 
     # ---- 路径 ----
     data_dir: Path = PROJECT_DIR / "data"

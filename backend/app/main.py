@@ -100,16 +100,24 @@ async def security_headers(request: Request, call_next):
 
 
 def _same_origin(request: Request) -> bool:
-    """Origin/Referer 是否属于本站。没有这两个头（curl、同源 GET）视为通过。"""
+    """Origin/Referer 是否属于本站，供 cookie 会话的写请求做 CSRF 兜底。
+
+    - 有 Origin/Referer：netloc 必须等于 Host，或命中独立配置的 csrf_trusted_origins；
+      不复用 cors_origins——开发端口不该在生产里被当成可信源。
+    - 没有 Origin/Referer：看浏览器的 Sec-Fetch-Site；cross-site / same-site 一律拒。
+      连这个头都没有（curl、老客户端）才放行，否则脚本和测试全挂。
+    """
     raw = request.headers.get("origin") or request.headers.get("referer")
-    if not raw:
-        return True
-    parsed = urlparse(raw)
-    if parsed.netloc and parsed.netloc == request.headers.get("host", ""):
-        return True
-    return f"{parsed.scheme}://{parsed.netloc}".rstrip("/") in {
-        o.rstrip("/") for o in settings.cors_origins
-    }
+    if raw:
+        parsed = urlparse(raw)
+        if parsed.netloc and parsed.netloc == request.headers.get("host", ""):
+            return True
+        origin = f"{parsed.scheme}://{parsed.netloc}".rstrip("/")
+        return origin in {o.rstrip("/") for o in settings.csrf_trusted_origins}
+    fetch_site = request.headers.get("sec-fetch-site")
+    if fetch_site:
+        return fetch_site in ("same-origin", "none")
+    return True
 
 
 OPEN_PATHS = ("/api/system/health", "/favicon.ico")

@@ -65,21 +65,28 @@ def append(action: str, *, ref: str | None = None, detail: dict | None = None,
 
 
 def list_entries(limit: int = 200, action: str | None = None,
-                 refs: list[str] | None = None) -> list[dict]:
-    """refs=None 表示全量（管理员）；否则只取这些 ref 的条目。
+                 accounts: list[str] | None = None) -> list[dict]:
+    """accounts=None 表示全量（管理员）；否则只取这些账户及其订单的条目。
 
     过滤必须发生在 LIMIT 之前，否则成员看到的可能是一页全被滤掉的空列表。
+    账户数量很小，用子查询而不是把订单 id 全展开成占位符——订单上千条时会撞上
+    SQLite 的参数上限，也没必要把 id 搬进内存。
     """
     sql = "SELECT * FROM live_audit"
     where, args = [], []
     if action:
         where.append("action=?")
         args.append(action)
-    if refs is not None:
-        if not refs:
+    if accounts is not None:
+        if not accounts:
             return []
-        where.append(f"ref IN ({','.join('?' for _ in refs)})")
-        args.extend(refs)
+        ph = ",".join("?" for _ in accounts)
+        where.append(
+            "(ref IN (SELECT id FROM paper_accounts WHERE id IN (" + ph + "))"
+            " OR ref IN (SELECT id FROM live_orders WHERE account_id IN (" + ph + ")))"
+        )
+        args.extend(accounts)
+        args.extend(accounts)
     if where:
         sql += " WHERE " + " AND ".join(where)
     sql += " ORDER BY seq DESC LIMIT ?"

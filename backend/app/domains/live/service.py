@@ -45,20 +45,6 @@ def visible_account_ids() -> list[str] | None:
     return [a["id"] for a in paper.list_accounts()]
 
 
-def visible_refs() -> list[str] | None:
-    """审计日志的可见 ref：自己的账户 + 这些账户的订单。None = 全量。"""
-    ids = visible_account_ids()
-    if ids is None:
-        return None
-    if not ids:
-        return []
-    ph = ",".join("?" for _ in ids)
-    with get_db() as db:
-        orders = [r["id"] for r in db.execute(
-            f"SELECT id FROM live_orders WHERE account_id IN ({ph})", ids)]
-    return ids + orders
-
-
 def preview(account_id: str, *, persist: bool = False, actor: str | None = None) -> dict:
     """算清单 + 过风控。persist=True 时落库成待执行订单（幂等键=日期+账户+代码+方向）。"""
     acc = paper.require_visible(account_id)
