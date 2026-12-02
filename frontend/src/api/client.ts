@@ -152,6 +152,19 @@ export const api = {
   createPaperAccount: (body: any) => post('/api/paper/accounts', body),
   paperRebalance: (id: string) => post(`/api/paper/accounts/${id}/rebalance`),
 
+  // 实盘 P0：只生成清单，不碰券商
+  livePreview: (account_id: string, persist = false) => post('/api/live/preview', { account_id, persist }),
+  liveOrders: (account_id: string, status?: string) =>
+    get(`/api/live/orders?account_id=${encodeURIComponent(account_id)}${status ? `&status=${status}` : ''}`),
+  liveFill: (id: string, body: { shares: number; price: number }) =>
+    post(`/api/live/orders/${encodeURIComponent(id)}/fill`, body),
+  liveCancel: (id: string) => post(`/api/live/orders/${encodeURIComponent(id)}/cancel`, {}),
+  liveExport: (account_id: string) => get(`/api/live/orders/${encodeURIComponent(account_id)}/export`),
+  liveAudit: (limit = 100, action?: string) =>
+    get(`/api/live/audit?limit=${limit}${action ? `&action=${action}` : ''}`),
+  liveAuditVerify: () => get('/api/live/audit/verify'),
+  liveLimits: () => get('/api/live/limits'),
+
   // 标的池 PIT
   universeCoverage: (name = 'demo') => get(`/api/universe/${name}/coverage`),
   universeAsof: (name = 'demo', date?: string) =>

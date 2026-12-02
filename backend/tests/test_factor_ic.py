@@ -1,7 +1,6 @@
 """IC 显著性：horizon>1 时重叠样本会让 t 值虚高，必须用 Newey-West 调整。"""
 import numpy as np
 import pandas as pd
-import pytest
 
 from app.domains.factor import analysis
 

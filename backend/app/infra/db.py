@@ -77,6 +77,41 @@ CREATE TABLE IF NOT EXISTS paper_orders (
 
 CREATE INDEX IF NOT EXISTS idx_paper_orders ON paper_orders(account_id, trade_date);
 
+-- 实盘待执行订单（P0 人工单）。和 paper_orders 分开是因为语义不同：
+-- paper_orders 是"已经模拟成交过的历史"，live_orders 是"还没进券商的意图"。
+CREATE TABLE IF NOT EXISTS live_orders (
+    id             TEXT PRIMARY KEY,
+    account_id     TEXT NOT NULL,
+    signal_date    TEXT NOT NULL,
+    symbol         TEXT NOT NULL,
+    side           TEXT NOT NULL,
+    shares         INTEGER NOT NULL,
+    ref_price      REAL,
+    amount         REAL,
+    status         TEXT NOT NULL DEFAULT 'pending',
+    broker_order_id TEXT,
+    filled_shares  INTEGER DEFAULT 0,
+    filled_price   REAL,
+    filled_at      TEXT,
+    note           TEXT,
+    created_at     TEXT NOT NULL,
+    updated_at     TEXT
+);
+
+CREATE INDEX IF NOT EXISTS idx_live_orders ON live_orders(account_id, status);
+
+-- 审计日志：链式哈希，只 append 不 update/delete。改任何一条，verify() 就会断链。
+CREATE TABLE IF NOT EXISTS live_audit (
+    seq       INTEGER PRIMARY KEY AUTOINCREMENT,
+    ts        TEXT NOT NULL,
+    actor     TEXT,
+    action    TEXT NOT NULL,
+    ref       TEXT,
+    detail    TEXT,
+    prev_hash TEXT,
+    hash      TEXT NOT NULL
+);
+
 -- 财务数据按公告日入库（PIT）：同一 report_period 可能因更正而多次公告
 CREATE TABLE IF NOT EXISTS fundamentals (
     market        TEXT NOT NULL,

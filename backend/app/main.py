@@ -22,6 +22,7 @@ from app.domains.backtest.router import report_router
 from app.domains.backtest.router import router as backtest_router
 from app.domains.experiment.router import router as experiment_router
 from app.domains.factor.router import router as factor_router
+from app.domains.live.router import router as live_router
 from app.domains.market.router import router as market_router
 from app.domains.market.universe_router import router as universe_router
 from app.domains.paper.router import router as paper_router
@@ -151,7 +152,8 @@ async def permission_error_handler(request: Request, exc: PermissionError):
 
 
 for r in (system_router, market_router, universe_router, strategy_router, backtest_router,
-          experiment_router, factor_router, paper_router, report_router, auth_router):
+          experiment_router, factor_router, paper_router, live_router, report_router,
+          auth_router):
     app.include_router(r)
 
 

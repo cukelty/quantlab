@@ -1,6 +1,7 @@
 import {
   ApiOutlined, AreaChartOutlined, BulbOutlined, DatabaseOutlined, ExperimentOutlined,
-  FundOutlined, HomeOutlined, LineChartOutlined, RocketOutlined, SafetyOutlined, SettingOutlined, ThunderboltOutlined, UserOutlined,
+  FundOutlined, HomeOutlined, LineChartOutlined, RocketOutlined, SafetyOutlined, SendOutlined,
+  SettingOutlined, ThunderboltOutlined, UserOutlined,
 } from '@ant-design/icons'
 import { Button, Layout, Menu, Space, Spin, Tag, Tooltip } from 'antd'
 import { Suspense, lazy, useEffect, useState } from 'react'
@@ -18,6 +19,7 @@ const RunDetail = lazy(() => import('./pages/RunDetail'))
 const Findings = lazy(() => import('./pages/Findings'))
 const FactorLab = lazy(() => import('./pages/FactorLab'))
 const Validation = lazy(() => import('./pages/Validation'))
+const Live = lazy(() => import('./pages/Live'))
 const PaperTrade = lazy(() => import('./pages/PaperTrade'))
 const Experiments = lazy(() => import('./pages/Experiments'))
 const Settings = lazy(() => import('./pages/Settings'))
@@ -34,6 +36,7 @@ const NAV = [
   { key: '/factors', icon: <LineChartOutlined />, label: '因子实验室' },
   { key: '/validation', icon: <SafetyOutlined />, label: '验证工作台' },
   { key: '/paper', icon: <RocketOutlined />, label: '纸面交易' },
+  { key: '/live', icon: <SendOutlined />, label: '实盘清单' },
   { key: '/experiments', icon: <ExperimentOutlined />, label: '实验对比' },
   { key: '/settings', icon: <SettingOutlined />, label: '设置' },
 ]
@@ -140,6 +143,7 @@ export default function App() {
             <Route path="/factors" element={<FactorLab />} />
             <Route path="/validation" element={<Validation />} />
             <Route path="/paper" element={<PaperTrade />} />
+            <Route path="/live" element={<Live />} />
             <Route path="/experiments" element={<Experiments />} />
             <Route path="/settings" element={<Settings />} />
             <Route path="/login" element={<Login />} />

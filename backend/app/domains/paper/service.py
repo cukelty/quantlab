@@ -100,8 +100,17 @@ def get_account(aid: str) -> dict:
     return d
 
 
-def rebalance(aid: str) -> dict:
-    """走一步：算出目标权重 → 与现有持仓对比 → 按最新开盘价模拟成交 → 落账。"""
+def plan_target(aid: str) -> tuple[list[dict], dict]:
+    """算目标持仓 diff，**不落库**。
+
+    单独抽出来是因为要给实盘复用：实盘和纸面跑的是同一份策略、同一套股数算法，
+    唯一的区别在"下单给谁"——纸面按开盘价模拟成交，实盘生成人工/券商订单。
+    两份实现各写一遍必然漂移，所以这里只留一份。
+
+    返回 (orders, meta)：
+    - orders: [{symbol, side, shares, price, amount, cur_shares, target_shares}]
+    - meta: equity / cash / signal_date / stale_days / lot_size / warnings
+    """
     acc = get_account(aid)
     sid = acc["strategy_id"]
     params = acc["params"] or {}
@@ -130,11 +139,10 @@ def rebalance(aid: str) -> dict:
     cfg = CostConfig.from_settings()
 
     equity = acc["equity"]
-    cash = float(acc["cash"])
     holdings = {h["symbol"]: int(h["shares"]) for h in acc["holdings"]}
 
-    # 先卖后买（和回测一致，避免现金不足导致买不进）
-    plan = []
+    orders = []
+    warnings = []
     for sym, w in target.items():
         raw = prices.get(sym)
         if raw is None or pd.isna(raw):
@@ -144,13 +152,43 @@ def rebalance(aid: str) -> dict:
             continue
         cur = holdings.get(sym, 0)
         tgt_shares = int((equity * float(w)) // px // cfg.lot_size * cfg.lot_size)
-        plan.append((sym, px, cur, tgt_shares))
+        delta = tgt_shares - cur
+        if delta == 0:
+            continue
+        # 只给"想买但一手都买不起"的情况告警：这是小资金账户最常踩的坑
+        if cur == 0 and tgt_shares == 0 and w > 0:
+            one_lot = px * cfg.lot_size
+            warnings.append(f"{sym} 目标权重 {w:.1%}，但一手要 {one_lot:,.0f} 元，超出可用资金")
+        orders.append({
+            "symbol": sym, "side": "buy" if delta > 0 else "sell",
+            "shares": abs(int(delta)), "price": round(px, 3),
+            "amount": round(abs(int(delta)) * px, 2),
+            "cur_shares": cur, "target_shares": tgt_shares,
+        })
+
+    # 先卖后买（和回测一致，避免现金不足导致买不进）
+    orders.sort(key=lambda o: o["target_shares"] - o["cur_shares"])
+    meta = {
+        "equity": round(float(equity), 2), "cash": round(float(acc["cash"]), 2),
+        "signal_date": last_date.strftime("%Y-%m-%d"), "stale_days": stale_days,
+        "lot_size": cfg.lot_size, "warnings": warnings,
+        "target_weight": {k: round(float(v), 4) for k, v in target.items() if v > 0},
+    }
+    return orders, meta
+
+
+def rebalance(aid: str) -> dict:
+    """走一步：算出目标权重 → 与现有持仓对比 → 按最新开盘价模拟成交 → 落账。"""
+    orders, meta = plan_target(aid)
+    stale_days = meta["stale_days"]
+    cfg = CostConfig.from_settings()
+    cash = meta["cash"]
+    plan = [(o["symbol"], o["price"], o["cur_shares"], o["target_shares"]) for o in orders]
+    last_date = pd.Timestamp(meta["signal_date"])
 
     with get_db() as db:
-        for sym, px, cur, tgt in sorted(plan, key=lambda x: x[3] - x[2]):
+        for sym, px, cur, tgt in plan:
             delta = tgt - cur
-            if delta == 0:
-                continue
             side = "buy" if delta > 0 else "sell"
             shares = min(abs(delta), cur) if side == "sell" else abs(delta)
             gross = shares * px
