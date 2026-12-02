@@ -3,6 +3,7 @@ import { Button, Card, Input, Modal, Form, Select, Tag, Tooltip, message } from 
 import { useEffect, useState } from 'react'
 import { Link, useNavigate } from 'react-router-dom'
 import { api } from '../api/client'
+import { ApplicabilityTag } from '../components/Applicability'
 
 export default function StrategyCenter() {
   const nav = useNavigate()
@@ -78,6 +79,7 @@ export default function StrategyCenter() {
                 {s.description || '—'}
               </div>
               <div style={{ marginTop: 10, display: 'flex', gap: 6, flexWrap: 'wrap' }}>
+                <ApplicabilityTag app={s.applicability} />
                 {(s.tags || []).map((t: string) => (
                   <Tag key={t} style={{ fontSize: 11 }}>{t}</Tag>
                 ))}

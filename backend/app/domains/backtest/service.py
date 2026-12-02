@@ -880,7 +880,29 @@ def get_run(run_id: str, enforce: bool = True) -> dict | None:
     path = settings.run_dir / (d.get("result_path") or "")
     if d.get("result_path") and path.exists():
         d["result"] = json.loads(path.read_text(encoding="utf-8"))
+    d["applicability"] = _applicability(d.get("strategy_id"), d.get("universe"))
     return d
+
+
+def _applicability(strategy_id: str | None, universe: str | None) -> dict | None:
+    """把策略的适用域一并返回，并标出这次回测是否在实测范围内。
+
+    放在后端算而不是前端：池子别名（hs300 / index:000300）的归一化只该有一份实现，
+    前端各页面各写一遍迟早对不上。
+    """
+    if not strategy_id:
+        return None
+    from app.domains.strategy import repository as strategy_repo
+    from app.domains.strategy.applicability import matches_pool
+
+    try:
+        meta = strategy_repo.read_meta(strategy_id)
+    except Exception:  # noqa: BLE001 —— 策略被删/改名不影响历史回测的读取
+        return None
+    spec = meta.get("applicability")
+    if not spec:
+        return None
+    return {**spec, "match": matches_pool(universe, spec.get("pools") or [])}
 
 
 def delete_run(run_id: str) -> bool:

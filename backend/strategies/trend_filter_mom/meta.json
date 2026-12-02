@@ -6,6 +6,16 @@
   "freq": "1d",
   "author": "system",
   "tags": ["template", "timing"],
+  "applicability": {
+    "verdict": "negative",
+    "pools": [
+      "index:000300"
+    ],
+    "summary": "趋势过滤降低了回撤，但同时降低收益，净超额为负。",
+    "evidence": [
+      "docs/24"
+    ]
+  },
   "params_schema": {
     "type": "object",
     "properties": {

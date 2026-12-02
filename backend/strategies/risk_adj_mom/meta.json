@@ -6,6 +6,16 @@
   "freq": "1d",
   "author": "system",
   "tags": ["template", "factor"],
+  "applicability": {
+    "verdict": "negative",
+    "pools": [
+      "index:000300"
+    ],
+    "summary": "动量÷波动，横截面 ρ=−0.20，方向与预期相反。",
+    "evidence": [
+      "docs/24"
+    ]
+  },
   "params_schema": {
     "type": "object",
     "properties": {

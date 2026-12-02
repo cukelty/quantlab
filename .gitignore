@@ -19,6 +19,7 @@ data/meta/
 # 前端
 frontend/node_modules/
 frontend/dist/
+frontend/*.tsbuildinfo
 .vite/
 
 # 系统与编辑器

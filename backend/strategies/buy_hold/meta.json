@@ -8,6 +8,14 @@
   "tags": [
     "template"
   ],
+  "applicability": {
+    "verdict": "benchmark",
+    "pools": [],
+    "summary": "基准：全池等权买入持有，用来分离「选股」和「池子本身」的收益。",
+    "evidence": [
+      "docs/31"
+    ]
+  },
   "params_schema": {
     "type": "object",
     "properties": {}

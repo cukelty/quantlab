@@ -159,8 +159,12 @@ class Strategy:
 | 指数择时 | `index_ma_timing`（指数 MA 择时，可跨市场比） |
 | 基线 | `buy_hold`（等权买入持有） |
 
+每个策略的 `meta.json` 里带一段 `applicability`：实测过哪些池子、区间、误差量级和结论。
+策略列表出标签，回测详情页在池子超出实测范围时直接标「外推」，不再靠人记。
+字段约定与 16 个策略的判定见 [docs/33-strategy-applicability.md](docs/33-strategy-applicability.md)；
 每个策略的已知结论见 [docs/25-user-guide.md](docs/25-user-guide.md#41-内置策略清单) 4.1 节；
-2026-12 新增的三个（以及为什么其中一个是负结果）见 [docs/31-strategy-library-expansion.md](docs/31-strategy-library-expansion.md)。
+2026-12 的跨池复核（为什么应计和反转的 alpha 都被撤回）见
+[docs/32-zz500-robustness.md](docs/32-zz500-robustness.md)。
 
 细节与 ctx 全部接口见 [docs/04-strategy-spec.md](docs/04-strategy-spec.md)。
 

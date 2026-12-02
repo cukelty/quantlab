@@ -10,6 +10,25 @@
     "regime"
   ],
   "index": "000300",
+  "applicability": {
+    "verdict": "robust",
+    "pools": [
+      "index:000300",
+      "index:000905"
+    ],
+    "window": [
+      "2019-01-01",
+      "2026-11-30"
+    ],
+    "summary": "唯一跨池跑赢同池等权的策略：hs300 超额 +11.40%、zz500 +8.40%。但 zz500 剔除后上市成分后只剩 +2.31%，且超额集中在 2025 年（+101% vs 指数 +18%）。",
+    "uncertainty": "±5pp（成分单日快照）",
+    "evidence": [
+      "docs/32",
+      "ea992d01c9b6ca39",
+      "1a7dcbec302bc7ab",
+      "d259b37dc05e4f93"
+    ]
+  },
   "params_schema": {
     "type": "object",
     "properties": {

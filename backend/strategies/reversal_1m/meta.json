@@ -6,6 +6,24 @@
   "freq": "1d",
   "author": "system",
   "tags": ["factor", "reversal"],
+  "applicability": {
+    "verdict": "negative",
+    "pools": [
+      "index:000300",
+      "index:000905"
+    ],
+    "window": [
+      "2019-01-01",
+      "2026-11-30"
+    ],
+    "summary": "hs300 跑输同池等权 3.53pp。zz500 快照上超额 +5.25%，但剔除后上市成分后只剩 +0.21%——alpha 主要来自幸存者偏差；另有 22 倍换手、费用吃掉 5.78%/年。",
+    "uncertainty": "±5pp（成分单日快照）",
+    "evidence": [
+      "docs/32",
+      "ed62583d2def11bc",
+      "260b70b479bb2511"
+    ]
+  },
   "params_schema": {
     "type": "object",
     "properties": {

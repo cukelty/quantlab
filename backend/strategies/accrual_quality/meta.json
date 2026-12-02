@@ -7,6 +7,25 @@
   "author": "system",
   "tags": ["factor", "quality"],
   "fundamentals": ["eps", "ocf_ps"],
+  "applicability": {
+    "verdict": "negative",
+    "pools": [
+      "index:000300",
+      "index:000905"
+    ],
+    "window": [
+      "2019-01-01",
+      "2026-11-30"
+    ],
+    "summary": "hs300 年化 15.26%，但跑输同池等权 1.91pp；zz500 上失效（2.86%、超额 −3.18%）。月度 IC −0.019（t=−1.5）不显著，zz500 分组价差反向。",
+    "uncertainty": "±5pp（成分单日快照）",
+    "evidence": [
+      "docs/32",
+      "a637866253d97047",
+      "8fd03abe02d04bbb",
+      "c1961a8f62e57e4b"
+    ]
+  },
   "params_schema": {
     "type": "object",
     "properties": {

@@ -8,6 +8,16 @@
   "tags": [
     "template"
   ],
+  "applicability": {
+    "verdict": "negative",
+    "pools": [
+      "demo"
+    ],
+    "summary": "多空 t=+2.34，是「开关」而不是排序：能判断整体该不该在场，选不出个股。",
+    "evidence": [
+      "docs/24"
+    ]
+  },
   "params_schema": {
     "type": "object",
     "properties": {

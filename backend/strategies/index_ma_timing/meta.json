@@ -11,6 +11,19 @@
   "supports": [
     "index"
   ],
+  "applicability": {
+    "verdict": "negative",
+    "pools": [
+      "idx:000300",
+      "idx:000688",
+      "idx:INX",
+      "idx:NDX"
+    ],
+    "summary": "四个指数（沪深300 / 科创50 / 标普500 / 纳指100）全部跑输买入持有 3–5pp。",
+    "evidence": [
+      "docs/24"
+    ]
+  },
   "params_schema": {
     "type": "object",
     "properties": {

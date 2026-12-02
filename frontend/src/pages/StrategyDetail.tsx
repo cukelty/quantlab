@@ -8,6 +8,7 @@ import dayjs from 'dayjs'
 import { useEffect, useState } from 'react'
 import { Link, useNavigate, useParams } from 'react-router-dom'
 import { api, waitTask } from '../api/client'
+import { ApplicabilityBar } from '../components/Applicability'
 import SchemaFields, { defaultsOf } from '../components/ParamForm'
 
 export default function StrategyDetail() {
@@ -121,6 +122,8 @@ export default function StrategyDetail() {
       </div>
 
       {dirty && <Alert type="warning" showIcon message="代码有未保存的修改" style={{ marginBottom: 12 }} />}
+
+      <ApplicabilityBar app={data.applicability} />
 
       <Tabs
         defaultActiveKey="code"

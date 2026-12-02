@@ -7,6 +7,24 @@
   "author": "system",
   "tags": ["factor", "growth"],
   "fundamentals": ["profit_yoy", "revenue_yoy"],
+  "applicability": {
+    "verdict": "negative",
+    "pools": [
+      "index:000300",
+      "index:000905"
+    ],
+    "window": [
+      "2019-01-01",
+      "2026-11-30"
+    ],
+    "summary": "两池皆负：hs300 年化 6.37%、zz500 −0.75%，相对同池等权 −10.80% / −13.90%。停用。",
+    "uncertainty": "±5pp（成分单日快照）",
+    "evidence": [
+      "docs/32",
+      "ddee3425bce2405f",
+      "d6c105c05e0d19fb"
+    ]
+  },
   "params_schema": {
     "type": "object",
     "properties": {

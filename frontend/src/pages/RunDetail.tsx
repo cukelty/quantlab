@@ -6,6 +6,7 @@ import { Alert, Button, Card, Col, Descriptions, Input, Modal, Popconfirm, Row, 
 import { useEffect, useMemo, useState, type ReactNode } from 'react'
 import { Link, useNavigate, useParams } from 'react-router-dom'
 import { api, fmtMoney, fmtNum, fmtPct } from '../api/client'
+import { poolName } from '../components/Applicability'
 import Chart from '../components/Chart'
 
 const METRICS: [string, string, 'pct' | 'num' | 'int'][] = [
@@ -219,6 +220,14 @@ export default function RunDetail() {
       </div>
 
       <VerdictCard res={res} metrics={metrics} />
+
+      {run?.applicability && run.applicability.match === false ? (
+        <NoteBar tone="amber" title="适用域">
+          这个策略只在 <b>{(run.applicability.pools || []).map(poolName).join('、') || '未标注'}</b> 上实测过，
+          当前跑的是 <b>{run.universe}</b>，属于外推 —— 结果变差不代表策略失效，变好也不代表它有效。
+          {run.applicability.summary ? <> 已知结论：{run.applicability.summary}</> : null}
+        </NoteBar>
+      ) : null}
 
       {!isIdx && res?.engine_rules && !res.engine_rules.limit_up_down ? (
         <NoteBar tone="red" title="向量引擎">

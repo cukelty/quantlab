@@ -9,6 +9,16 @@
     "template",
     "research"
   ],
+  "applicability": {
+    "verdict": "pool_specific",
+    "pools": [
+      "index:000300"
+    ],
+    "summary": "仅 hs300 做过组合回测：同池超额 +10.58%/年，但相对 α 不显著。zz500 未验证。",
+    "evidence": [
+      "docs/24"
+    ]
+  },
   "params_schema": {
     "type": "object",
     "properties": {

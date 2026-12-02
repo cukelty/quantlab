@@ -8,6 +8,16 @@
   "tags": [
     "template"
   ],
+  "applicability": {
+    "verdict": "negative",
+    "pools": [
+      "demo"
+    ],
+    "summary": "三因子等权打分 ρ=−0.80，整体方向与预期相反。",
+    "evidence": [
+      "docs/24"
+    ]
+  },
   "params_schema": {
     "type": "object",
     "properties": {

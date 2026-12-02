@@ -8,6 +8,19 @@
   "tags": [
     "template"
   ],
+  "applicability": {
+    "verdict": "negative",
+    "pools": [
+      "index:000300",
+      "index:000905",
+      "demo",
+      "all"
+    ],
+    "summary": "样本内夏普约 2.0，walk-forward 保留率为负。状态依赖强（上涨趋势 t=+5.04、下跌趋势 t=−9.30），本身不宜单独使用。",
+    "evidence": [
+      "docs/24"
+    ]
+  },
   "params_schema": {
     "type": "object",
     "properties": {

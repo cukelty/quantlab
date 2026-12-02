@@ -8,6 +8,16 @@
   "tags": [
     "template"
   ],
+  "applicability": {
+    "verdict": "negative",
+    "pools": [
+      "index:000300"
+    ],
+    "summary": "ρ=−0.30 且分组不单调，没有可用的排序信息。",
+    "evidence": [
+      "docs/24"
+    ]
+  },
   "params_schema": {
     "type": "object",
     "properties": {

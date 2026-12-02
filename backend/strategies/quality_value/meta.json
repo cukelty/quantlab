@@ -8,6 +8,16 @@
   "tags": [
     "template"
   ],
+  "applicability": {
+    "verdict": "negative",
+    "pools": [
+      "index:000300"
+    ],
+    "summary": "反向：ROE 多空 t=−7.66。",
+    "evidence": [
+      "docs/24"
+    ]
+  },
   "params_schema": {
     "type": "object",
     "properties": {

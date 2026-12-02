@@ -6,6 +6,16 @@
   "freq": "1d",
   "author": "system",
   "tags": ["template", "factor"],
+  "applicability": {
+    "verdict": "negative",
+    "pools": [
+      "index:000300"
+    ],
+    "summary": "低波异象在 A 股反向：波动最低组每年少赚 13.25%（t=−3.80）。",
+    "evidence": [
+      "docs/24"
+    ]
+  },
   "params_schema": {
     "type": "object",
     "properties": {
