@@ -11,8 +11,9 @@
 
 ## 0. 三条先划清的口径
 
-1. **在库副本上跑，开发库没被改**。脚本把 `data/meta/quantlab.db` 复制到临时目录、`DB_PATH`
-   与 `RUN_DIR` 指过去；跑完复核开发库仍是 **485 条 run / 0 个用户**。理由很直接：第 ②
+1. **在库副本上跑，验证过程本身没写开发库**。脚本把 `data/meta/quantlab.db` 复制到临时目录、`DB_PATH`
+   与 `RUN_DIR` 指过去；跑完复核开发库仍是 **485 条 run / 0 个用户**（此后已按 id 把 21 条
+   证据 run 增量并入，见 §6；② 的 N=224 仍是"进来时"快照的口径，不受并入影响）。理由很直接：第 ②
    项数的就是"库里试了多少次"，如果验证过程自己又往库里塞 20 多条 run，N 会从 224 变成
    244，阈值跟着变，"验证门槛"这件事本身就把门槛动了。另存一份 `quantlab.base.db`
    作为"进来时"的快照，② 只读它。
@@ -367,6 +368,32 @@ cd backend && .venv/bin/python ../scripts/audit/verify_open_items.py all
 | 18 策略日收益（含 `ew_bh` 列） | `docs/verification/open-items/daily_returns.csv` |
 | 17 策略超额日收益 | `docs/verification/open-items/excess_returns.csv` |
 | 4 格改判验证的日超额序列 | `docs/verification/open-items/verdict_excess.csv` |
-| 本文引用的 run（在临时副本库中，重跑脚本可复现同 id） | 本文 3.2b 覆盖度表 + summary.json 的 `run_id` 字段 |
+| 本文引用的 run（已并入主库，`tag=verify-open-items-43` 可直接筛） | 本文 3.2b 覆盖度表 + summary.json 的 `run_id` 字段 |
 
-开发库核实：`data/meta/quantlab.db` 仍是 **485 条 run / 0 个用户**（验证全程在副本上）。
+## 6. 已并入主库（2026-12-03）
+
+上表那些 run 原先只活在临时副本里，界面看不到。当天按 **id 反连接增量并入** `data/meta/quantlab.db`，
+结论与数字一个字未改，只是让证据在 `/api/backtest/runs` 里可查：
+
+| 项 | 值 |
+|---|---|
+| 并入方式 | 副本 `runs.id` − 主库 `runs.id`，只插入差集；`result_path` 目录整体拷到 `data/runs/<run_id>/` |
+| 新增 run | **21** 条（4 格改判 + 2 条 `buy_hold` 校准 + 18 条相关矩阵，其中 3 条重叠去重） |
+| 新增 task / experiments / paper_accounts | **0 / 0 / 0**（`tasks` 432 条两边一致，无新增可搬） |
+| `users` / `sessions` | **未搬**，复查仍 **0 / 0**（单机免登录，归属 `local`） |
+| 总数 | **485 → 506** |
+| 备份 | `data/meta/quantlab.db.bak-20261203-111115` |
+| 来源标签 | `purpose='manual'` + `tags='verify-open-items-43'`（`purpose` 原值 `verify-open-items:*` 会被默认列表过滤掉，故改标签承载来源） |
+| 抽检 | `earnings_accel@zz500` = `d0f3a99b3dc8e1af`，年化 27.59% / 超额 14.44% / 夏普 0.97 / 1917 个交易日 |
+
+`earnings_accel@zz500` = `d0f3a99b3dc8e1af`、`multi_factor@hs300` = `a7515849fb68758d`、
+`multi_factor@zz500` = `f43fda400c44c993`、`earnings_accel@hs300` = `7cc652ea4160df36`、
+`buy_hold@hs300` = `af70ae9f76cfa6a9`、`buy_hold@zz500` = `0f62b98a85bf7ee6`；
+相关矩阵 18 条见 §3.2b 覆盖度表（`tag=verify-open-items-43` 一筛全出）。
+
+**一处需要留意的副作用**：这批 run 是标准池 `success`，会被库级多重检验算进 N —— 按
+`multiple_testing.primary_runs()` 的口径，N 从 **236 变 256**（按本脚本口径 224 → 244）。
+所以之后再在界面上看"库里试了多少次"，看到的是并入后的数；本文 ② 的 224/89/30 是**并入前**的
+快照口径，两者不要混着引用。若希望 N 只数人工发起的探索，得给 `primary_runs()` 加
+`tags/purpose` 过滤——那是代码改动，本节没做。
+
