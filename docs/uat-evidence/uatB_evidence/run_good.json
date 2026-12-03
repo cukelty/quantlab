@@ -1,0 +1,1 @@
+{"strategy_id":"uat_rev5","params":{"lookback":5,"top_n":20,"rebalance":"monthly","min_amount":30000000},"universe":"demo","start":"2023-01-01","end":"2026-11-30"}

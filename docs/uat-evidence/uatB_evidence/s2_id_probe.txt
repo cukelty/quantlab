@@ -1,0 +1,6 @@
+id=[AB] HTTP=400 body={"detail":"非法策略 ID: AB"}
+id=[a] HTTP=400 body={"detail":"非法策略 ID: a"}
+id=[ab 1] HTTP=400 body={"detail":"非法策略 ID: ab 1"}
+id=[中文id] HTTP=400 body={"detail":"非法策略 ID: 中文id"}
+id=[ab-1] HTTP=200 body={"id":"ab-1","name":"probe","description":"按过去 N 日涨幅排序，持有最强的 top_n 只，定期调仓。","market":"cn","freq":"1d","author":"uat_quant","tags":["mom_20d"],"params_schema":
+id=[a.b] HTTP=400 body={"detail":"非法策略 ID: a.b"}

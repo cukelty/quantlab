@@ -97,6 +97,24 @@ def save_info(sid: str, req: InfoRequest):
     return service.set_params_meta(sid, req.name, req.description)
 
 
+class GuideRequest(BaseModel):
+    guide: dict
+
+
+@router.put("/{sid}/guide", summary="更新策略说明书（逻辑/适用/失效/风险/参数说明）")
+def save_guide(sid: str, req: GuideRequest):
+    """自建策略的说明书入口。
+
+    UAT-B 实测：`guide` 只能在 `meta.json` 里手写，界面补不进去，于是详情页
+    永远报"缺策略说明"。校验复用 `guide.validate_guide`（参数说明必须与
+    `params_schema` 一一对应），不一致直接 400。
+    """
+    try:
+        return service.save_guide(sid, req.guide)
+    except ValueError as exc:
+        raise HTTPException(400, str(exc)) from exc
+
+
 @router.get("/{sid}/versions", summary="版本历史")
 def versions(sid: str):
     try:

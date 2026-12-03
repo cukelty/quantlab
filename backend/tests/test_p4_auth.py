@@ -117,7 +117,8 @@ def test_strategy_fork_creates_private_copy(sandbox):
 
     forked = strat.fork_strategy("mom_20d", "my_mom")
     assert forked["id"] == "my_mom"
-    assert (sandbox / "strategies" / f"u_{member['id']}" / "my_mom" / "strategy.py").exists()
+    # 私有策略目录名 = 用户 id（本身就是 u_xxxx），不再叠一层 "u_"
+    assert (sandbox / "strategies" / member["id"] / "my_mom" / "strategy.py").exists()
 
     # 自己的可以改
     strat.save_code("my_mom", forked["code"] + "\n# tweak\n")

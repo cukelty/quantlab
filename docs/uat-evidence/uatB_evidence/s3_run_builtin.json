@@ -1,0 +1,88 @@
+{
+  "task_id": "80981dddeac2",
+  "elapsed_sec": 4.89,
+  "task": {
+    "id": "80981dddeac2",
+    "type": "backtest.run",
+    "status": "success",
+    "progress": 100.0,
+    "message": "生成报告 ...",
+    "payload": {
+      "strategy_id": "reversal_1m",
+      "params": {},
+      "universe": "demo",
+      "start": "2023-01-01",
+      "end": "2026-11-30",
+      "cost": {},
+      "benchmark": "ew_bh",
+      "engine": "auto"
+    },
+    "result": {
+      "run_id": "ec233e3f8de9ec33",
+      "metrics": {
+        "periods": 945,
+        "daily_skew": 0.417,
+        "daily_kurt_excess": 6.579,
+        "total_return": -0.0812,
+        "annual_return": -0.0214,
+        "annual_vol": 0.1773,
+        "sharpe": -0.121,
+        "sortino": -0.193,
+        "max_drawdown": -0.2165,
+        "max_dd_duration": 522,
+        "calmar": -0.099,
+        "win_rate_daily": 0.4561,
+        "benchmark_return": 0.2935,
+        "benchmark_cagr": 0.068,
+        "benchmark_vol": 0.1451,
+        "benchmark_sharpe": 0.469,
+        "benchmark_mdd": -0.1589,
+        "excess_cagr": -0.0895,
+        "information_ratio": -0.794,
+        "benchmark_coverage": 1.0,
+        "benchmark_warning": null,
+        "annual_turnover": 13.57,
+        "trade_count": 643,
+        "total_fees": 40073.95,
+        "final_equity": 918801.39,
+        "fill_quality": {
+          "sell_attempts": 435,
+          "buy_attempts": 460,
+          "sell_blocked_pct": 0.0,
+          "buy_blocked_pct": 0.65,
+          "sell_suspended": 0,
+          "sell_limit_down": 0,
+          "buy_suspended": 0,
+          "buy_limit_up": 3,
+          "skipped_small_adjust": 175,
+          "capped_by_volume": 0,
+          "capped_by_cash": 0,
+          "delisted_liquidations": 0,
+          "stale_valuation_cells": 10,
+          "stale_valuation_pct": 0.04
+        },
+        "benchmark_mode": "ew_bh",
+        "benchmark_ew_cagr": 0.068,
+        "excess_cagr_vs_ew": -0.0895,
+        "rule_notes": {
+          "st_price_limit": "主板 ST 按 5% 涨跌停（按名称历史 PIT 判定）",
+          "st_cell_days": 0
+        },
+        "engine": "loop"
+      },
+      "reused": false
+    },
+    "error": null,
+    "created_at": "2026-12-03T08:18:00",
+    "started_at": "2026-12-03T08:18:00",
+    "finished_at": "2026-12-03T08:18:05",
+    "owner_id": "u_bc8d62e9aa20"
+  },
+  "submit_payload": {
+    "strategy_id": "reversal_1m",
+    "params": {},
+    "universe": "demo",
+    "start": "2023-01-01",
+    "end": "2026-11-30"
+  }
+}

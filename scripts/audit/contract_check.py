@@ -18,10 +18,17 @@ problems: list[str] = []
 
 def check_strategies() -> int:
     root = ROOT / "backend/strategies"
-    metas = sorted(p for p in root.iterdir() if p.is_dir())
+    # 只查随仓库发布的策略。`u_*` 是用户在运行时自己建的私有策略目录
+    # （data，不是代码），可能有半写状态、也可能随时被用户改名/删除，
+    # 拿它当契约会误报——以前这里一遇到用户目录就直接 FileNotFound 崩掉。
+    metas = sorted(p for p in root.iterdir() if p.is_dir() and not p.name.startswith("u_"))
     ids = set()
     for d in metas:
-        meta = json.loads((d / "meta.json").read_text())
+        meta_file = d / "meta.json"
+        if not meta_file.exists():
+            print(f"  跳过（没有 meta.json）：{d.name}")
+            continue
+        meta = json.loads(meta_file.read_text())
         sid = meta.get("id") or ""
         src = (d / "strategy.py").read_text()
         if sid != d.name:

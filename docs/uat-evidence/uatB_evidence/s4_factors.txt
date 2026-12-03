@@ -1,0 +1,14 @@
+factor count= 13
+mom_20 | 20日动量 | 动量 | 
+mom_60 | 60日动量 | 动量 | 
+mom_120 | 120日动量 | 动量 | 
+mom_skip_5 | 跳过近期动量 | 动量 | 
+reversal_5 | 5日反转 | 反转 | 
+vol_20 | 20日低波 | 波动 | 
+vol_60 | 60日低波 | 波动 | 
+rsi_14 | RSI(14) | 动量 | 
+dist_high_60 | 距60日高点 | 位置 | 
+ma_gap_20 | 均线偏离度 | 位置 | 
+volume_ratio_20 | 量比 | 量价 | 
+amplitude_20 | 低振幅 | 波动 | 
+liquidity_20 | 流动性 | 量价 | 

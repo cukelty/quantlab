@@ -1,0 +1,2 @@
+{"holdout_start":"2026-01-01","pure_holdout_runs":6,"crossing_runs":187,"spent":true,"note":"留出集已经被用于研究：只要跑过，它就不再是干净的样本外。结论里必须标注“holdout 已花费”，或者另划一段真正没碰过的数据。","examples":["40d1299ba60f903b","489531001ba898a8","3d0d95224a0fdf82","50d7c057f224cff9","f13f0220e41b7cf7"]}
+HTTP=200

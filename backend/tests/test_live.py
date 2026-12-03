@@ -54,7 +54,9 @@ def test_tamper_breaks_chain(live_db):
 
 
 def test_genesis_when_empty(live_db):
-    assert audit.verify() == {"ok": True, "checked": 0, "broken_at": None}
+    r = audit.verify()
+    assert r["ok"] is True and r["checked"] == 0 and r["broken_at"] is None
+    assert audit.read_anchors() == [], "空链不该留锚定记录"
 
 
 def test_list_entries_newest_first(live_db):

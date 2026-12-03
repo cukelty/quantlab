@@ -34,6 +34,7 @@ def generate_weights(
     params: dict,
     timeout: int | None = None,
     index_series: pd.Series | None = None,
+    strategy_path: Path | None = None,
 ) -> Any:
     """在独立子进程里跑策略，返回权重矩阵。超时即强杀。
 
@@ -59,6 +60,13 @@ def generate_weights(
                str(panel_path), sid, str(out_path), json.dumps(params, ensure_ascii=False)]
         if idx_path.exists():
             cmd.append(str(idx_path))
+        else:
+            cmd.append("")
+        if strategy_path is not None:
+            # 策略目录由父进程解析好再传进来：成员把自己的策略放在私有仓库
+            # (strategies/u_xxxx/)，子进程里没有登录态，自己 resolve 只会
+            # 去共享目录找 → FileNotFoundError。父进程知道"这活是谁的"。
+            cmd += ["--dir", str(strategy_path)]
         try:
             proc = subprocess.run(
                 cmd, cwd=str(BACKEND_DIR), capture_output=True, text=True, timeout=timeout,

@@ -19,6 +19,7 @@ from datetime import datetime
 from typing import Any, Callable
 
 from app.core.config import settings
+from app.domains.auth import service as auth
 from app.infra.db import get_db
 
 logger = logging.getLogger("quantlab.tasks")
@@ -38,6 +39,11 @@ class TaskCancelled(Exception):
 class TaskContext:
     task_id: str
     payload: dict
+    # 谁提交的。任务线程里没有请求上下文（ContextVar 不跨线程），
+    # 所以归属必须在 submit 时取到、在这里带进来；否则任务内部写出来的
+    # runs / paper 记录会变成 user_id='local'，等于"无主"——成员看不到自己的
+    # 回测，别人反倒能看到（local 在可见性判断里被当成公共数据）。
+    owner: str | None = None
     _cancel_flag: threading.Event = field(default_factory=threading.Event)
     _last_progress: float = 0.0
 
@@ -131,7 +137,27 @@ class TaskRunner:
 
     # ---- 执行 ----
     def _run(self, task_id: str, task_type: str, payload: dict, flag: threading.Event) -> None:
-        ctx = TaskContext(task_id=task_id, payload=payload, _cancel_flag=flag)
+        with get_db() as db:
+            row = db.execute("SELECT owner_id FROM tasks WHERE id=?", (task_id,)).fetchone()
+        owner_id = row["owner_id"] if row else None
+        # 从库里读而不是从 submit 传：任务可能排队几秒，期间以库为准最不容易错。
+        ctx = TaskContext(task_id=task_id, payload=payload, owner=owner_id, _cancel_flag=flag)
+
+        # 线程里没有请求上下文（ContextVar 不跨线程），而任务内部到处在用
+        # `auth.current_user_id()` 做权限/归属判断——最典型的是解析策略路径：
+        # 成员把自己上传的策略顶到私有仓库（strategies/u_xxxx/），任务线程里
+        # 认不出"我是谁"，就会去共享仓库找，抛 `FileNotFoundError: uat_rev5`。
+        # 所以这里按任务 owner 把登录态恢复出来，任务结束再清掉（线程会复用，
+        # 不清就会把上一个人的身份带进下一个任务）。
+        with get_db() as db:
+            ureq = db.execute("SELECT id, username, role FROM users WHERE id=?", (owner_id,)).fetchone() \
+                if owner_id else None
+        # 用户行可能已被删（删用户不级联是已知 backlog），但任务归属还在：
+        # 认不出角色就按最小权限 member 走，至少让"这活是谁的"不丢。
+        auth.set_current_user(dict(ureq) if ureq
+                              else ({"id": owner_id, "username": owner_id, "role": "member"}
+                                    if owner_id else None))
+
         with get_db() as db:
             db.execute("UPDATE tasks SET status=?, started_at=? WHERE id=?", ("running", _now(), task_id))
         try:
@@ -154,6 +180,7 @@ class TaskRunner:
                 db.execute("UPDATE tasks SET status=?, finished_at=?, error=? WHERE id=?",
                            ("failed", _now(), str(exc) or exc.__class__.__name__, task_id))
         finally:
+            auth.set_current_user(None)          # 线程要复用，身份不能带到下一个任务
             with self._lock:
                 self._cancel_flags.pop(task_id, None)
 

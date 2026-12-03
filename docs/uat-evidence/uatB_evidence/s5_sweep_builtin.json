@@ -1,0 +1,207 @@
+{
+  "task_id": "0e74368e8f91",
+  "elapsed_sec": 23.8,
+  "task": {
+    "id": "0e74368e8f91",
+    "type": "backtest.sweep",
+    "status": "success",
+    "progress": 100.0,
+    "message": "扫描 6/6",
+    "payload": {
+      "strategy_id": "reversal_1m",
+      "params": {},
+      "param_grid": {
+        "lookback": [
+          3,
+          5,
+          10
+        ],
+        "top_n": [
+          10,
+          20
+        ]
+      },
+      "universe": "demo",
+      "start": "2023-01-01",
+      "end": "2026-11-30",
+      "cost": {},
+      "benchmark": "ew_bh"
+    },
+    "result": {
+      "rows": [
+        {
+          "params": {
+            "lookback": 3,
+            "top_n": 10,
+            "min_amount": 30000000,
+            "rebalance": "monthly"
+          },
+          "error": "策略执行失败：ValueError: min_periods 5 must be <= window 3\nTraceback (most recent call last):\n  File \"/Users/litianyuan/Documents/quantlab/backend/app/domains/backtest/worker.py\", line 50, in main\n    resul"
+        },
+        {
+          "params": {
+            "lookback": 3,
+            "top_n": 20,
+            "min_amount": 30000000,
+            "rebalance": "monthly"
+          },
+          "error": "策略执行失败：ValueError: min_periods 5 must be <= window 3\nTraceback (most recent call last):\n  File \"/Users/litianyuan/Documents/quantlab/backend/app/domains/backtest/worker.py\", line 50, in main\n    resul"
+        },
+        {
+          "params": {
+            "lookback": 5,
+            "top_n": 10,
+            "min_amount": 30000000,
+            "rebalance": "monthly"
+          },
+          "run_id": "6aa5cb2420c41144",
+          "annual_return": 0.0077,
+          "sharpe": 0.047,
+          "max_drawdown": -0.1878,
+          "excess_cagr": -0.0603,
+          "periods": 945,
+          "daily_skew": 0.326,
+          "daily_kurt_excess": 5.051
+        },
+        {
+          "params": {
+            "lookback": 5,
+            "top_n": 20,
+            "min_amount": 30000000,
+            "rebalance": "monthly"
+          },
+          "run_id": "466b5c180367d0fe",
+          "annual_return": 0.0087,
+          "sharpe": 0.061,
+          "max_drawdown": -0.162,
+          "excess_cagr": -0.0593,
+          "periods": 945,
+          "daily_skew": 0.227,
+          "daily_kurt_excess": 8.688
+        },
+        {
+          "params": {
+            "lookback": 10,
+            "top_n": 10,
+            "min_amount": 30000000,
+            "rebalance": "monthly"
+          },
+          "run_id": "2966019705dc1da8",
+          "annual_return": -0.0431,
+          "sharpe": -0.253,
+          "max_drawdown": -0.2746,
+          "excess_cagr": -0.1111,
+          "periods": 945,
+          "daily_skew": 0.617,
+          "daily_kurt_excess": 5.889
+        },
+        {
+          "params": {
+            "lookback": 10,
+            "top_n": 20,
+            "min_amount": 30000000,
+            "rebalance": "monthly"
+          },
+          "run_id": "04c7362ba583451a",
+          "annual_return": -0.006,
+          "sharpe": -0.042,
+          "max_drawdown": -0.2085,
+          "excess_cagr": -0.0741,
+          "periods": 945,
+          "daily_skew": 0.427,
+          "daily_kurt_excess": 7.937
+        }
+      ],
+      "keys": [
+        "lookback",
+        "top_n"
+      ],
+      "base_params": {
+        "lookback": 20,
+        "top_n": 10,
+        "min_amount": 30000000,
+        "rebalance": "monthly"
+      },
+      "credibility": {
+        "grade": "C",
+        "score": 50,
+        "headline": "别当结论：存在会让结果偏乐观的硬伤",
+        "checks": [
+          {
+            "ok": true,
+            "level": "high",
+            "text": "样本 945 个交易日",
+            "info": false
+          },
+          {
+            "ok": true,
+            "level": "mid",
+            "text": "数据完整",
+            "info": false
+          },
+          {
+            "ok": false,
+            "level": "high",
+            "text": "基准是自建等权（ew_bh），不能说跑赢大盘",
+            "info": false
+          },
+          {
+            "ok": false,
+            "level": "high",
+            "text": "DSR 0.430（试了 4 次）：不够显著",
+            "info": false
+          }
+        ],
+        "blockers": [
+          "基准是自建等权（ew_bh），不能说跑赢大盘",
+          "DSR 0.430（试了 4 次）：不够显著"
+        ]
+      },
+      "significance": {
+        "dsr": 0.4297,
+        "sr0_ann": 0.152,
+        "sharpe_ann": 0.061,
+        "n_trials": 4,
+        "periods": 945,
+        "skew": 0.227,
+        "kurt_excess": 8.688,
+        "trial_std_basis": "trial-spread",
+        "note": "可疑：更像是从很多次尝试里挑出来的",
+        "n_trials_scope": "本次扫描的成功组合数，不含历史/其它策略的尝试"
+      },
+      "n_trials": 4,
+      "best": {
+        "params": {
+          "lookback": 5,
+          "top_n": 20,
+          "min_amount": 30000000,
+          "rebalance": "monthly"
+        },
+        "sharpe": 0.061,
+        "run_id": "466b5c180367d0fe"
+      }
+    },
+    "error": null,
+    "created_at": "2026-12-03T08:19:59",
+    "started_at": "2026-12-03T08:19:59",
+    "finished_at": "2026-12-03T08:20:22",
+    "owner_id": "u_bc8d62e9aa20"
+  },
+  "submit_payload": {
+    "strategy_id": "reversal_1m",
+    "param_grid": {
+      "lookback": [
+        3,
+        5,
+        10
+      ],
+      "top_n": [
+        10,
+        20
+      ]
+    },
+    "universe": "demo",
+    "start": "2023-01-01",
+    "end": "2026-11-30"
+  }
+}

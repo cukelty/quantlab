@@ -1,0 +1,19 @@
+count= 18
+accrual_quality owned= False has_guide= True version= 6970230-a14f6d
+buy_hold owned= False has_guide= True version= 6970230-67414b
+dual_ma owned= False has_guide= True version= 6970230-94079a
+earnings_accel owned= False has_guide= True version= 6970230-bd6857
+index_ma_timing owned= False has_guide= True version= 6970230-a2146d
+low_vol owned= False has_guide= True version= 6970230-8df2d0
+max_lottery owned= False has_guide= True version= 6970230-59335f
+mom_20d owned= False has_guide= True version= 6970230-b47581
+mom_lowturn owned= False has_guide= True version= 6970230-b8fb74
+multi_factor owned= False has_guide= True version= 6970230-a3ef91
+quality_value owned= False has_guide= True version= 6970230-84aeee
+reversal_1m owned= False has_guide= True version= 6970230-c99a1d
+risk_adj_mom owned= False has_guide= True version= 6970230-e3e795
+rsi_reversal owned= False has_guide= True version= 6970230-12d3aa
+state_switch_mom owned= False has_guide= True version= 6970230-4410b4
+trend_filter_mom owned= False has_guide= True version= 6970230-c8194f
+turnover_shock owned= False has_guide= True version= 6970230-d49481
+value_quality owned= False has_guide= True version= 6970230-c38ca6

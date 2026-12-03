@@ -57,10 +57,27 @@ def list_accounts() -> list[dict]:
 
 
 def create_account(strategy_id: str, params: dict, universe: str, cash: float) -> dict:
+    """建账户前先把参数补齐并校验。
+
+    UAT-A 实测：只传策略 id 就被 `KeyError: window` 打成 500 —— 缺参本该用 schema
+    默认值补，补不上再给 400 人话。`universe="=evil"` 也被照单全收（面板里根本
+    没有这个池，第一次 rebalance 才炸）。
+    """
     try:
-        strategy_service.get_strategy(strategy_id)
+        meta = strategy_service.get_strategy(strategy_id)
     except FileNotFoundError:
         raise ValueError(f"策略不存在: {strategy_id}") from None
+    schema = meta.get("params_schema") or {}
+    params = {**strategy_service.defaults_from_schema(schema), **(params or {})}
+    checked = strategy_service.validate_params(schema, params)
+    if not checked.get("valid", True):
+        raise ValueError("参数不合法：" + "；".join(checked.get("errors") or [])[:200])
+    from app.domains.market import service as market_service
+
+    try:
+        market_service.resolve_universe(universe)
+    except ValueError as exc:  # 拼错的池名这里就要拒绝，别等第一次调仓才炸
+        raise ValueError(str(exc)) from None
     aid = uuid.uuid4().hex[:12]
     with get_db() as db:
         db.execute(
@@ -130,15 +147,21 @@ def plan_target(aid: str) -> tuple[list[dict], dict]:
     params = acc["params"] or {}
     universe = acc["universe"]
 
-    from app.domains.backtest.service import _load_data
+    from app.domains.backtest.service import _load_data, _load_index_series
     from app.domains.market.service import resolve_universe
 
     symbols = [s.symbol for s in resolve_universe(universe)]
     panel, keep, _bias = _load_data(symbols, "2015-01-01", date.today().isoformat(), universe)
 
+    # 声明了 `index` 的策略（如 state_switch_mom）靠 ctx.index_close() 判状态。
+    # 回测路径一直有注入（backtest/service.py:_generate），纸面这里漏了——
+    # 结果是指数择时类策略在纸面/实盘一律 400："None has no attribute ..."，
+    # 而它们恰恰是唯一能在 hs300/zz500 上跨池稳健的一类（docs/40 §6）。
+    index_series = _load_index_series(sid, panel)
     module = loader.load_module(strategy_service.repo_path(sid), sid)
     strat = loader.instantiate(module, params)
-    ctx = Context(params=params, data=panel, calendar=panel["open"].index)
+    ctx = Context(params=params, data=panel, calendar=panel["open"].index,
+                  index_data=index_series)
     weights = strat.generate(ctx)
     target = weights.reindex(columns=keep).fillna(0.0).iloc[-1]
     if target.max() > 1.5:                       # 布尔矩阵 -> 等权

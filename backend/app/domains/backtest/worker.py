@@ -13,12 +13,16 @@ import json
 import pickle
 import sys
 import traceback
+from pathlib import Path
 
 
 def main(argv: list[str]) -> int:
     panel_path, sid, out_path = argv[1], argv[2], argv[3]
     params = json.loads(argv[4]) if len(argv) > 4 else {}
-    idx_path = argv[5] if len(argv) > 5 else None
+    idx_path = argv[5] if len(argv) > 5 and argv[5] else None
+    strategy_dir = None
+    if "--dir" in argv:
+        strategy_dir = argv[argv.index("--dir") + 1]
 
     try:
         import resource
@@ -43,7 +47,10 @@ def main(argv: list[str]) -> int:
         from app.domains.strategy import loader
         from app.domains.strategy.repository import resolve_path
 
-        module = loader.load_module(resolve_path(sid) / "strategy.py", sid)
+        # 父进程给了目录就用它（成员私有策略只在那边找得到）；
+        # 没给（老调用/自检）才回落到按 sid 自己解析。
+        base = Path(strategy_dir) if strategy_dir else resolve_path(sid)
+        module = loader.load_module(base / "strategy.py", sid)
         strat = loader.instantiate(module, params)
         ctx = Context(params=params, data=panel, calendar=panel["open"].index,
                       meta={"isolated": True}, index_data=index_series)

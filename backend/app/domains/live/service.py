@@ -75,14 +75,25 @@ def preview(account_id: str, *, persist: bool = False, actor: str | None = None)
     if persist and passed:
         states = BROKER.submit(passed)
 
+    # 审计必须能回答"当时让我买什么、凭什么、为什么没买"。所以这里要落**依据**：
+    # 哪份策略、哪组参数、哪个池、信号日、当时的净值/现金、被拒的单子（连同方向股数）。
+    # 以前只记 push 过的单子，detail 里没有 strategy/params——事后只能看到"买了什么"，
+    # 回答不了"这是哪个策略第几版权拍出来的"（UAT 两位测试者都提了这条）。
+    strategy_ref = {
+        "id": acc.get("strategy_id"), "params": acc.get("params"),
+        "universe": acc.get("universe"),
+    }
     audit.append(
         "preview", ref=account_id, actor=actor,
         detail={
             "persist": persist, "signal_date": meta["signal_date"],
             "stale_days": meta["stale_days"],
+            "strategy": strategy_ref,
+            "nav": {"equity": round(meta["equity"], 2), "cash": round(meta["cash"], 2)},
             "passed": [{"symbol": o.symbol, "side": o.side, "shares": o.shares, "price": o.ref_price}
                        for o in passed],
-            "rejected": [{"symbol": r["order"].symbol, "reasons": r["reasons"]} for r in rejected],
+            "rejected": [{"symbol": r["order"].symbol, "side": r["order"].side,
+                          "shares": r["order"].shares, "reasons": r["reasons"]} for r in rejected],
             "warnings": meta["warnings"],
         },
     )
@@ -91,6 +102,7 @@ def preview(account_id: str, *, persist: bool = False, actor: str | None = None)
             "count": len(passed),
             "client_order_ids": [s.client_order_id for s in states],
             "total_value": round(sum(o.amount for o in passed), 2),
+            "strategy_id": strategy_ref["id"],
         })
 
     return {

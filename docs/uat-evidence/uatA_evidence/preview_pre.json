@@ -1,0 +1,1 @@
+{"account_id":"b97041ceae03","signal_date":"2026-12-02","stale_days":1,"equity":511763.81,"cash":140054.81,"lot_size":100,"orders":[],"rejected":[],"warnings":[],"persisted":false,"limits":{"max_order_value":50000.0,"max_daily_value":200000.0,"max_orders_per_day":50,"max_position_pct":0.2,"max_price_deviation":0.03,"max_buy_cash_ratio":1.0}}

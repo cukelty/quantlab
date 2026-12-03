@@ -1,0 +1,2 @@
+{"id":"2026-12-03-6ab3c7-000538-buy","account_id":"6ab3c79c43b6","signal_date":"2026-12-02","symbol":"000538","side":"buy","shares":900,"ref_price":54.35,"amount":48915.0,"status":"filled","broker_order_id":null,"filled_shares":900,"filled_price":40.0,"filled_at":"2026-12-03T08:14:28","note":"人工回填 900 股","created_at":"2026-12-03T08:14:00","updated_at":"2026-12-03T08:14:28"}
+HTTP=200

@@ -32,8 +32,22 @@ def root_for(owner: str | None) -> Path:
     base = strategy_root()
     if not owner:
         return base
-    d = base / f"u_{owner}"
+    # owner 本身就是 auth 的 user id（形如 u_xxxx），别再拼一次 "u_" ——
+    # 以前这里写成 f"u_{owner}"，落出来的目录是 u_u_9cc…，又难读又容易跟
+    # "u_" 前缀的判定逻辑打架（契约检查按 u_ 跳用户目录时差点漏掉）。
+    name = owner if owner.startswith("u_") else f"u_{owner}"
+    d = base / name
     d.mkdir(parents=True, exist_ok=True)
+    legacy = base / f"u_{owner}"
+    if legacy.exists() and legacy != d:
+        # 老目录（u_u_xxxx）就地搬家，不丢用户已经上传的策略。
+        # 注意 d 可能已经被上一次调用建成了空目录，所以搬**子项**而不是搬目录本身。
+        for child in sorted(legacy.iterdir()):
+            target = d / child.name
+            if not target.exists():
+                child.rename(target)
+        if not any(legacy.iterdir()):
+            legacy.rmdir()
     return d
 
 

@@ -119,13 +119,19 @@ def data_snapshot_id() -> str:
 
 def compute_run_id(sid: str, version: str, params: dict, universe: str,
                    start: str, end: str, cost: dict, benchmark: str = "ew_bh",
-                   engine: str = "auto") -> str:
-    payload = json.dumps(
-        {"e": ENGINE_VERSION, "s": sid, "v": version, "p": params, "u": universe,
-         "a": start, "b": end, "c": cost, "m": benchmark, "d": data_snapshot_id(),
-         "g": engine},
-        sort_keys=True, ensure_ascii=False,
-    )
+                   engine: str = "auto", owner: str | None = None) -> str:
+    """run_id = 配置内容哈希。
+
+    owner 只在多用户模式（鉴权开启、有归属）下进哈希：两个人的相同配置是两次
+    独立的回测，不能共用一条记录——否则 B 会命中 A 的缓存、直接看到 A 的结果，
+    而这条记录的归属还是 A。单机模式（owner 为 None）不进哈希，历史 id 不变。
+    """
+    body = {"e": ENGINE_VERSION, "s": sid, "v": version, "p": params, "u": universe,
+            "a": start, "b": end, "c": cost, "m": benchmark, "d": data_snapshot_id(),
+            "g": engine}
+    if owner:
+        body["o"] = owner
+    payload = json.dumps(body, sort_keys=True, ensure_ascii=False)
     return hashlib.sha1(payload.encode()).hexdigest()[:16]
 
 
@@ -374,7 +380,8 @@ def _generate(panel, symbols, sid, params, ctx: TaskContext):
         from app.domains.backtest.sandbox import generate_weights
 
         ctx.report(38, "策略在隔离子进程中计算信号 ...")
-        return generate_weights(panel, sid, params, index_series=index_series)
+        return generate_weights(panel, sid, params, index_series=index_series,
+                                strategy_path=strategy_service.resolved_dir(sid))
 
     ctx.report(38, "策略计算信号（未隔离模式）...")
     from app.domains.backtest.context import Context
@@ -421,8 +428,9 @@ def run_backtest_task(ctx: TaskContext, payload: dict) -> dict:
     # 以前 run id 里存的是 auto，而 auto 会按标的数切到 vector —— 同一份配置
     # 在阈值改过之后会命中"另一次撮合方式"的缓存，数字悄悄不是同一套。
     engine_actual = _pick_engine(engine_req, 0)
+    owner = ctx.owner or auth.current_user_id() or None
     run_id = compute_run_id(sid, version, params, universe, start, end,
-                            cost.to_dict(), benchmark, engine_actual)
+                            cost.to_dict(), benchmark, engine_actual, owner)
     # 记在 ctx 上，任务是"半路炸了"时由外层 guard 把 runs 行改成 failed，
     # 否则列表会永远显示"正在跑"。
     ctx.run_id = run_id
@@ -454,7 +462,7 @@ def run_backtest_task(ctx: TaskContext, payload: dict) -> dict:
                  calc_era=excluded.calc_era""",
             (run_id, sid, version, ENGINE_VERSION, CALC_ERA, json.dumps(params, ensure_ascii=False),
              universe, start, end, json.dumps(cost.to_dict()), data_snapshot_id(), "running", _now(),
-             auth.current_user_id() or "local", payload.get("purpose") or "manual"),
+             owner or "local", payload.get("purpose") or "manual"),
         )
 
     try:
@@ -610,8 +618,9 @@ def run_index_task(ctx: TaskContext, payload: dict) -> dict:
     version = meta.get("version", "untracked")
     universe = f"idx:{code}"
     cost_payload = {**cost.to_dict(), "cost_rate": cost_rate}
+    owner = ctx.owner or auth.current_user_id() or None
     run_id = compute_run_id(sid, version, params, universe, start, end,
-                            cost_payload, f"index:{code}", "index")
+                            cost_payload, f"index:{code}", "index", owner)
 
     with get_db() as db:
         row = db.execute("SELECT * FROM runs WHERE id=? AND status='success'", (run_id,)).fetchone()
@@ -635,7 +644,7 @@ def run_index_task(ctx: TaskContext, payload: dict) -> dict:
                  calc_era=excluded.calc_era""",
             (run_id, sid, version, ENGINE_VERSION, CALC_ERA, json.dumps(params, ensure_ascii=False),
              universe, start, end, json.dumps(cost_payload), data_snapshot_id(), "running", _now(),
-             auth.current_user_id() or "local", payload.get("purpose") or "manual"),
+             owner or "local", payload.get("purpose") or "manual"),
         )
 
     try:
@@ -762,9 +771,11 @@ def run_sweep_task(ctx: TaskContext, payload: dict) -> dict:
     rows = []
     for i, vals in enumerate(combos, start=1):
         params = {**base, **dict(zip(keys, vals))}
+        child = TaskContext(task_id=ctx.task_id, payload=payload, owner=ctx.owner,
+                            _cancel_flag=ctx._cancel_flag)
         try:
             res = run_backtest_task(
-                TaskContext(task_id=ctx.task_id, payload=payload, _cancel_flag=ctx._cancel_flag),
+                child,
                 {"strategy_id": sid, "params": params, "universe": universe,
                  "start": start, "end": end, "cost": payload.get("cost") or {},
                  "benchmark": payload.get("benchmark") or "ew_bh"},
@@ -781,6 +792,15 @@ def run_sweep_task(ctx: TaskContext, payload: dict) -> dict:
         except TaskCancelled:      # 用户点了取消：不能当成"这个组合算错了"继续扫下一个
             raise
         except Exception as exc:  # noqa: BLE001
+            # 这个组合炸了：它已经 INSERT 了一行 running，得就地收尾。
+            # 否则扫描页会永远挂着一条"正在跑"，用户分不清是被中断还是真卡住。
+            rid = getattr(child, "run_id", None)
+            if rid:
+                with get_db() as db:
+                    db.execute(
+                        "UPDATE runs SET status='failed', finished_at=? WHERE id=? AND status='running'",
+                        (_now(), rid),
+                    )
             rows.append({"params": params, "error": str(exc)[:200]})
         ctx.report(5 + 90 * i / len(combos), f"扫描 {i}/{len(combos)}")
 
@@ -838,10 +858,24 @@ def submit_sweep(strategy_id: str, params: dict, param_grid: dict, universe: str
     )
 
 
+# "谁都不是"：用于把"没登录"和"管理员"区分开。
+# 以前 `_visible_owner()` 把"未登录"和"管理员"都返回 None（不过滤），于是
+# 匿名请求按别人猜到的 run_id 就能读到别人的回测、甚至打开报告页（UAT-A 实测 200）。
+_NOBODY = "\x00anonymous"
+
+
 def _visible_owner() -> str | None:
-    """当前会话能看谁的数据：管理员/单机模式返回 None（不过滤），普通用户返回自己的 id。"""
+    """当前会话能看谁的数据。
+
+    - 单机模式（未启用鉴权）：None，不过滤——本机只有一个人，过滤没有意义；
+    - 管理员：None，不过滤——他本来就该看全库；
+    - 普通成员：自己的 uid；
+    - **未登录但系统已启用鉴权**：_NOBODY，谁都匹配不上 → 一律不可见。
+    """
     uid = auth.current_user_id()
-    if not uid or auth.is_admin():
+    if not uid:
+        return _NOBODY if auth.auth_required() else None
+    if auth.is_admin():
         return None
     return uid
 
@@ -925,7 +959,7 @@ def set_run_meta(run_id: str, favorite: bool | None = None,
     with get_db() as db:
         row = db.execute("SELECT user_id FROM runs WHERE id=?", (run_id,)).fetchone()
         # 与 get_run 同一套可见性：看不到的回测不能改，否则就是按 id 改别人的收藏/标签
-        if not row or (owner and row["user_id"] not in (owner, "local")):
+        if not row or (owner and row["user_id"] != owner):
             raise ValueError("回测不存在")
         sets, args = [], []
         if favorite is not None:
@@ -949,7 +983,7 @@ def get_run(run_id: str, enforce: bool = True) -> dict | None:
     if not row:
         return None
     owner = _visible_owner() if enforce else None
-    if owner and row["user_id"] not in (owner, "local"):
+    if owner and row["user_id"] != owner:
         return None
     d = dict(row)
     for k in ("params", "cost_config", "metrics"):
@@ -1036,7 +1070,10 @@ def _index_rerun(d: dict, cost_rate: float) -> dict:
         "purpose": "cost_sensitivity",
     }
     return run_index_task(
-        TaskContext(task_id=f"idx-cost-{d['id']}-{cost_rate}", payload={}), payload)
+        TaskContext(task_id=f"idx-cost-{d['id']}-{cost_rate}", payload={},
+                    owner=auth.current_user_id() or None),
+        payload,
+    )
 
 
 def cost_sensitivity(run_id: str, multiples: tuple[float, ...] = (1, 2, 3, 5)) -> dict:
@@ -1066,7 +1103,8 @@ def cost_sensitivity(run_id: str, multiples: tuple[float, ...] = (1, 2, 3, 5)) -
                 res = _index_rerun(d, base_rate * mult)
             else:
                 res = run_backtest_task(
-                    TaskContext(task_id=f"cost-{run_id}-{mult}", payload={}),
+                    TaskContext(task_id=f"cost-{run_id}-{mult}", payload={},
+                                owner=auth.current_user_id() or None),
                     {"strategy_id": d["strategy_id"], "params": d.get("params") or {},
                      "universe": d.get("universe"), "start": d["start_date"], "end": d["end_date"],
                      "cost": scale_cost(base_cost, mult), "benchmark": bench,
@@ -1255,7 +1293,8 @@ def capacity_analysis(run_id: str, multiples: tuple[float, ...] = (1, 5, 20, 50)
         cost["initial_cash"] = base_cash * mult
         try:
             res = run_backtest_task(
-                TaskContext(task_id=f"cap-{run_id}-{mult}", payload={}),
+                TaskContext(task_id=f"cap-{run_id}-{mult}", payload={},
+                            owner=auth.current_user_id() or None),
                 {"strategy_id": d["strategy_id"], "params": d.get("params") or {},
                  "universe": d.get("universe"), "start": d["start_date"], "end": d["end_date"],
                  "cost": cost, "benchmark": bench},

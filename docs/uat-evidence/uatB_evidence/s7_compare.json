@@ -1,0 +1,260 @@
+{
+    "rows": [
+        {
+            "run_id": "ec233e3f8de9ec33",
+            "strategy": "\u4e00\u6708\u53cd\u8f6c\uff08\u8dcc\u5f97\u591a\u7684\uff09",
+            "params": {
+                "lookback": 20,
+                "top_n": 10,
+                "min_amount": 30000000,
+                "rebalance": "monthly"
+            },
+            "start": "2023-01-01",
+            "end": "2026-11-30",
+            "universe": "demo",
+            "benchmark": "ew_bh",
+            "engine": "loop",
+            "cost": {
+                "initial_cash": 1000000.0,
+                "commission_rate": 0.00025,
+                "commission_min": 5.0,
+                "stamp_duty_rate": 0.001,
+                "transfer_fee_rate": 1e-05,
+                "slippage_bps": 5.0,
+                "max_volume_participation": 0.1,
+                "lot_size": 100,
+                "min_trade_value": 1000.0,
+                "impact_coef_bps": 50.0,
+                "delist_days": 10
+            },
+            "annual_return": -0.0214,
+            "sharpe": -0.121,
+            "sortino": -0.193,
+            "max_drawdown": -0.2165,
+            "calmar": -0.099,
+            "annual_vol": 0.1773,
+            "excess_cagr": -0.0895,
+            "excess_cagr_vs_ew": -0.0895,
+            "information_ratio": -0.794,
+            "annual_turnover": 13.57,
+            "win_rate_daily": 0.4561,
+            "total_fees": 40073.95
+        },
+        {
+            "run_id": "466b5c180367d0fe",
+            "strategy": "\u4e00\u6708\u53cd\u8f6c\uff08\u8dcc\u5f97\u591a\u7684\uff09",
+            "params": {
+                "lookback": 5,
+                "top_n": 20,
+                "min_amount": 30000000,
+                "rebalance": "monthly"
+            },
+            "start": "2023-01-01",
+            "end": "2026-11-30",
+            "universe": "demo",
+            "benchmark": "ew_bh",
+            "engine": "loop",
+            "cost": {
+                "initial_cash": 1000000.0,
+                "commission_rate": 0.00025,
+                "commission_min": 5.0,
+                "stamp_duty_rate": 0.001,
+                "transfer_fee_rate": 1e-05,
+                "slippage_bps": 5.0,
+                "max_volume_participation": 0.1,
+                "lot_size": 100,
+                "min_trade_value": 1000.0,
+                "impact_coef_bps": 50.0,
+                "delist_days": 10
+            },
+            "annual_return": 0.0087,
+            "sharpe": 0.061,
+            "sortino": 0.093,
+            "max_drawdown": -0.162,
+            "calmar": 0.054,
+            "annual_vol": 0.1423,
+            "excess_cagr": -0.0593,
+            "excess_cagr_vs_ew": -0.0593,
+            "information_ratio": -1.006,
+            "annual_turnover": 7.36,
+            "win_rate_daily": 0.4815,
+            "total_fees": 22670.18
+        }
+    ],
+    "curves": {
+        "ec233e3f8de9ec33": [
+            {
+                "date": "2023-01-03",
+                "nav": 1.0,
+                "equity": 1.0
+            },
+            {
+                "date": "2023-01-04",
+                "nav": 1.0,
+                "equity": 1.0
+            },
+            {
+                "date": "2023-01-05",
+                "nav": 1.0,
+                "equity": 1.0
+            },
+            {
+                "date": "2023-01-06",
+                "nav": 1.0,
+                "equity": 1.0
+            },
+            {
+                "date": "2023-01-09",
+                "nav": 1.0,
+                "equity": 1.0
+            },
+            {
+                "date": "2023-01-10",
+                "nav": 1.0,
+                "equity": 1.0
+            },
+            {
+                "date": "2023-01-11",
+                "nav": 1.0,
+                "equity": 1.0
+            },
+            {
+                "date": "2023-01-12",
+                "nav": 1.0,
+                "equity": 1.0
+            },
+            {
+                "date": "2023-01-13",
+                "nav": 1.0,
+                "equity": 1.0
+            },
+            {
+                "date": "2023-01-16",
+                "nav": 1.0,
+                "equity": 1.0
+            },
+            {
+                "date": "2023-01-17",
+                "nav": 1.0,
+                "equity": 1.0
+            },
+            {
+                "date": "2023-01-18",
+                "nav": 1.0,
+                "equity": 1.0
+            },
+            {
+                "date": "2023-01-19",
+                "nav": 1.0,
+                "equity": 1.0
+            },
+            {
+                "date": "2023-01-20",
+                "nav": 1.0,
+                "equity": 1.0
+            },
+            {
+                "date": "2023-01-30",
+                "nav": 1.0,
+                "equity": 1.0
+            },
+            {
+                "date": "2023-01-31",
+                "nav": 1.0,
+                "equity": 1.0
+            },
+            {
+                "date": "2023-02-01",
+                "nav": 1.0,
+                "equity": 1.0
+            },
+            {
+                "date": "2023-02-02",
+                "nav": 1.0,
+                "equity": 1.0
+            },
+            {
+                "date": "2023-02-03",
+                "nav": 1.0,
+                "equity": 1.0
+            },
+            {
+                "date": "2023-02-06",
+                "nav": 1.0,
+                "equity": 1.0
+            },
+            {
+                "date": "2023-02-07",
+                "nav": 1.0,
+                "equity": 1.0
+            },
+            {
+                "date": "2023-02-08",
+                "nav": 1.0,
+                "equity": 1.0
+            },
+            {
+                "date": "2023-02-09",
+                "nav": 1.0,
+                "equity": 1.0
+            },
+            {
+                "date": "2023-02-10",
+                "nav": 1.0,
+                "equity": 1.0
+            },
+            {
+                "date": "2023-02-13",
+                "nav": 1.0,
+                "equity": 1.0
+            },
+            {
+                "date": "2023-02-14",
+                "nav": 1.0,
+                "equity": 1.0
+            },
+            {
+                "date": "2023-02-15",
+                "nav": 1.0,
+                "equity": 1.0
+            },
+            {
+                "date": "2023-02-16",
+                "nav": 1.0,
+                "equity": 1.0
+            },
+            {
+                "date": "2023-02-17",
+                "nav": 1.0,
+                "equity": 1.0
+            },
+            {
+                "date": "2023-02-20",
+                "nav": 1.0,
+                "equity": 1.0
+            },
+            {
+                "date": "2023-02-21",
+                "nav": 1.0,
+                "equity": 1.0
+            },
+            {
+                "date": "2023-02-22",
+                "nav": 1.0,
+                "equity": 1.0
+            },
+            {
+                "date": "2023-02-23",
+                "nav": 1.0,
+                "equity": 1.0
+            },
+            {
+                "date": "2023-02-24",
+                "nav": 1.0,
+                "equity": 1.0
+            },
+            {
+                "date": "2023-02-27",
+                "nav": 1.0,
+                "equity": 1.0
+            }

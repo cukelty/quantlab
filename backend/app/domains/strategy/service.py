@@ -65,8 +65,9 @@ def get_strategy(sid: str) -> dict:
 
 
 def _owned_by_me(sid: str) -> bool:
+    """resolve_path 先找私有仓库；目录名就是用户 id（u_xxxx），不是我的一律不算。"""
     path = repo.resolve_path(sid)
-    return path.parent.name == f"u_{auth.current_user_id()}"
+    return path.parent == repo.root_for(auth.current_user_id())
 
 
 def _assert_writable(sid: str) -> None:
@@ -199,13 +200,40 @@ def validate_params(schema: dict, params: dict) -> dict:
 
 
 def repo_path(sid: str) -> Path:
-    """策略源码路径（供 loader / 子进程使用）。"""
+    """策略源码路径（供 loader 在**进程内**读代码用）。"""
     return repo.path_of(sid) / "strategy.py"
+
+
+def resolved_dir(sid: str) -> Path:
+    """当前会话视角下的策略目录（先私有仓库、后共享仓库）。
+
+    沙箱子进程里没有登录态，自己解析只会去共享目录找；成员上传的策略在
+    私有目录里，所以目录必须由父进程（知道"这活是谁的"）解析好传下去。
+    """
+    return repo.resolve_path(sid)
 
 
 def load_module(sid: str):
     """动态加载策略模块（进程内使用；回测走沙箱）。"""
     return loader.load_module(repo_path(sid), sid)
+
+
+def save_guide(sid: str, guide: dict) -> dict:
+    """写入策略说明书（逻辑/适用/失效/风险/参数说明）。
+
+    UAT-B 实测：自建策略的 guide 只能在 meta.json 里手写，界面没有入口，
+    详情页就永远报"缺策略说明"。这里复用 `guide.validate_guide`：参数说明
+    必须与 `params_schema` 一一对应，少写/多写都 400。
+    """
+    from app.domains.strategy import guide as guide_mod
+
+    meta = repo.read_meta(sid)
+    m = {**meta, "guide": guide or {}}
+    issues = guide_mod.validate_guide(m)
+    if issues:
+        raise ValueError("说明书与参数不匹配：" + "；".join(issues[:5]))
+    repo.write_meta(sid, m)
+    return {"guide": m["guide"], "guide_issues": []}
 
 
 def defaults_from_schema(schema: dict) -> dict:

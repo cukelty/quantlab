@@ -139,7 +139,9 @@ def report(run_id: str, t: str | None = None):
     # 对方登录自己的账号反而 404。
     d = service.get_run(run_id, enforce=not bool(shared))
     if not d:
-        if _auth.auth_required() and not shared:
+        # 区分"没登录"和"登录了但这条不是你的"：前者 401（去登录），后者 404。
+        # 混成 401 会让已登录的成员以为自己掉线了。
+        if _auth.auth_required() and not shared and not _auth.current_user_id():
             raise HTTPException(401, "需要登录，或使用有效的分享链接")
         raise HTTPException(404, "回测不存在")
 
