@@ -23,3 +23,5 @@ class Strategy:
         dates = ctx.rebalance_dates(ctx.params["rebalance"])
         idx = score.index.intersection(dates)
         return score.loc[idx].rank(axis=1, ascending=False).le(int(ctx.params["top_n"]))
+
+# 破坏性验证：仅加一行注释，确认代码指纹/版本变化
