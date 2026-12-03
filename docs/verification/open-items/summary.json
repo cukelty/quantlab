@@ -1,0 +1,1635 @@
+{
+ "verdict": {
+  "item": "verdict",
+  "start": "2019-01-01",
+  "end": "2026-11-30",
+  "engine": "loop 1.6.1",
+  "benchmark": "ew_bh",
+  "rows": [
+   {
+    "strategy_id": "multi_factor",
+    "pool": "hs300",
+    "run_id": "a7515849fb68758d",
+    "periods": 1917,
+    "annual_return": 0.2993,
+    "excess_cagr": 0.1276,
+    "sharpe": 0.816,
+    "bench_cagr": 0.1717,
+    "excess_ann_arith": 0.1473788017728408,
+    "bootstrap": {
+     "n": 1917,
+     "block": 21,
+     "boot": 5000,
+     "seed": 42,
+     "mean_ann": 0.1473788017728408,
+     "mean_ci": [
+      -0.02537436907363591,
+      0.351668616953701
+     ],
+     "ir": 0.5754009751561212,
+     "ir_ci": [
+      -0.09685257491577919,
+      1.365497966963998
+     ],
+     "p_le_0": 0.0438
+    },
+    "segments": {
+     "2019-2022": {
+      "n": 971,
+      "ann": 0.0690521895786708,
+      "pos": true
+     },
+     "2023-2026": {
+      "n": 946,
+      "ann": 0.22777535614973196,
+      "pos": true
+     }
+    },
+    "by_start": {
+     "2019": {
+      "n": 1917,
+      "ann": 0.1473788017728408,
+      "sr_excess": 0.5754009751561212
+     },
+     "2020": {
+      "n": 1674,
+      "ann": 0.1928950017748206,
+      "sr_excess": 0.7402654567156224
+     },
+     "2021": {
+      "n": 1431,
+      "ann": 0.17945373160788156,
+      "sr_excess": 0.6783603883289895
+     }
+    },
+    "data_bias": {
+     "delisted_after_start": 0,
+     "universe_is_current_snapshot": true
+    }
+   },
+   {
+    "strategy_id": "multi_factor",
+    "pool": "zz500",
+    "run_id": "f43fda400c44c993",
+    "periods": 1917,
+    "annual_return": 0.138,
+    "excess_cagr": 0.0065,
+    "sharpe": 0.346,
+    "bench_cagr": 0.1314,
+    "excess_ann_arith": 0.055009433573022945,
+    "bootstrap": {
+     "n": 1917,
+     "block": 21,
+     "boot": 5000,
+     "seed": 42,
+     "mean_ann": 0.055009433573022945,
+     "mean_ci": [
+      -0.1442622540942401,
+      0.26672595289987683
+     ],
+     "ir": 0.192550995345543,
+     "ir_ci": [
+      -0.5082821859351878,
+      0.9339065018574402
+     ],
+     "p_le_0": 0.281
+    },
+    "segments": {
+     "2019-2022": {
+      "n": 971,
+      "ann": -0.041012458003985154,
+      "pos": false
+     },
+     "2023-2026": {
+      "n": 946,
+      "ann": 0.1535689015659139,
+      "pos": true
+     }
+    },
+    "by_start": {
+     "2019": {
+      "n": 1917,
+      "ann": 0.055009433573022945,
+      "sr_excess": 0.192550995345543
+     },
+     "2020": {
+      "n": 1674,
+      "ann": 0.1220318495690811,
+      "sr_excess": 0.41509041448243494
+     },
+     "2021": {
+      "n": 1431,
+      "ann": 0.10330270786265563,
+      "sr_excess": 0.34062764974153975
+     }
+    },
+    "data_bias": {
+     "delisted_after_start": 0,
+     "universe_is_current_snapshot": true
+    }
+   },
+   {
+    "strategy_id": "earnings_accel",
+    "pool": "hs300",
+    "run_id": "7cc652ea4160df36",
+    "periods": 1917,
+    "annual_return": 0.1738,
+    "excess_cagr": 0.0021,
+    "sharpe": 0.611,
+    "bench_cagr": 0.1717,
+    "excess_ann_arith": 0.014798520531388908,
+    "bootstrap": {
+     "n": 1917,
+     "block": 21,
+     "boot": 5000,
+     "seed": 42,
+     "mean_ann": 0.014798520531388908,
+     "mean_ci": [
+      -0.11553144305667247,
+      0.16417673841395866
+     ],
+     "ir": 0.08381938987311767,
+     "ir_ci": [
+      -0.6602119795060903,
+      0.9164384980460591
+     ],
+     "p_le_0": 0.3654
+    },
+    "segments": {
+     "2019-2022": {
+      "n": 971,
+      "ann": -0.0470619218482203,
+      "pos": false
+     },
+     "2023-2026": {
+      "n": 946,
+      "ann": 0.07829375261447616,
+      "pos": true
+     }
+    },
+    "by_start": {
+     "2019": {
+      "n": 1917,
+      "ann": 0.014798520531388908,
+      "sr_excess": 0.08381938987311767
+     },
+     "2020": {
+      "n": 1674,
+      "ann": 0.06707004309583381,
+      "sr_excess": 0.3949647205088382
+     },
+     "2021": {
+      "n": 1431,
+      "ann": 0.06299675433573046,
+      "sr_excess": 0.37668781575750304
+     }
+    },
+    "data_bias": {
+     "delisted_after_start": 0,
+     "universe_is_current_snapshot": true
+    }
+   },
+   {
+    "strategy_id": "earnings_accel",
+    "pool": "zz500",
+    "run_id": "d0f3a99b3dc8e1af",
+    "periods": 1917,
+    "annual_return": 0.2759,
+    "excess_cagr": 0.1444,
+    "sharpe": 0.971,
+    "bench_cagr": 0.1314,
+    "excess_ann_arith": 0.1350926093777089,
+    "bootstrap": {
+     "n": 1917,
+     "block": 21,
+     "boot": 5000,
+     "seed": 42,
+     "mean_ann": 0.1350926093777089,
+     "mean_ci": [
+      0.008630787485540636,
+      0.2856268341145636
+     ],
+     "ir": 0.7823486518001805,
+     "ir_ci": [
+      0.049418155093723715,
+      1.6572170141940916
+     ],
+     "p_le_0": 0.0196
+    },
+    "segments": {
+     "2019-2022": {
+      "n": 971,
+      "ann": 0.014888130039038272,
+      "pos": true
+     },
+     "2023-2026": {
+      "n": 946,
+      "ann": 0.2584737398616932,
+      "pos": true
+     }
+    },
+    "by_start": {
+     "2019": {
+      "n": 1917,
+      "ann": 0.1350926093777089,
+      "sr_excess": 0.7823486518001805
+     },
+     "2020": {
+      "n": 1674,
+      "ann": 0.2092028882550037,
+      "sr_excess": 1.2844710802648855
+     },
+     "2021": {
+      "n": 1431,
+      "ann": 0.22233545818412592,
+      "sr_excess": 1.3491846772997178
+     }
+    },
+    "data_bias": {
+     "delisted_after_start": 0,
+     "universe_is_current_snapshot": true
+    }
+   }
+  ],
+  "calibration": [
+   {
+    "pool": "hs300",
+    "run_id": "af70ae9f76cfa6a9",
+    "annual_return": 0.1558,
+    "bench_cagr": 0.1717,
+    "drag": -0.0159,
+    "fills": {
+     "sell_attempts": 0,
+     "buy_attempts": 244,
+     "sell_blocked_pct": 0.0,
+     "buy_blocked_pct": 0.0,
+     "sell_suspended": 0,
+     "sell_limit_down": 0,
+     "buy_suspended": 0,
+     "buy_limit_up": 0,
+     "skipped_small_adjust": 0,
+     "capped_by_volume": 0,
+     "capped_by_cash": 0,
+     "delisted_liquidations": 0,
+     "stale_valuation_cells": 1014,
+     "stale_valuation_pct": 0.18
+    },
+    "end_invested": 0.9310585748522986
+   },
+   {
+    "pool": "zz500",
+    "run_id": "0f62b98a85bf7ee6",
+    "annual_return": 0.1065,
+    "bench_cagr": 0.1314,
+    "drag": -0.025,
+    "fills": {
+     "sell_attempts": 0,
+     "buy_attempts": 367,
+     "sell_blocked_pct": 0.0,
+     "buy_blocked_pct": 0.0,
+     "sell_suspended": 0,
+     "sell_limit_down": 0,
+     "buy_suspended": 0,
+     "buy_limit_up": 0,
+     "skipped_small_adjust": 0,
+     "capped_by_volume": 0,
+     "capped_by_cash": 0,
+     "delisted_liquidations": 0,
+     "stale_valuation_cells": 1044,
+     "stale_valuation_pct": 0.11
+    },
+    "end_invested": 0.8802004646682371
+   }
+  ]
+ },
+ "thresholds": {
+  "item": "thresholds",
+  "n_trials": 224,
+  "raw_hits": 89,
+  "bonferroni_threshold": 0.00022321428571428573,
+  "bonferroni_hits": 0,
+  "bh_hits": 30,
+  "median_periods": 1698.0,
+  "sigma_annual_sharpe": 0.38524004723410166,
+  "sharpe_mean": 0.5413214285714286,
+  "sharpe_std": 0.4079032839356453,
+  "expected_max_sharpe_null": 1.1430934019560677,
+  "max_sharpe": 2.676,
+  "table": [
+   {
+    "rule": "raw p<0.05（不做校正）",
+    "threshold": 0.05,
+    "effective_threshold": 0.05,
+    "hits": 89,
+    "expected_false_positives_if_all_null": 11.2,
+    "power_alpha_0.3": 0.1932126210177827,
+    "power_alpha_0.5": 0.3643100976615252,
+    "power_alpha_0.8": 0.6670470429453865
+   },
+   {
+    "rule": "BH q=0.10",
+    "threshold": 0.017857142857142856,
+    "effective_threshold": 0.017857142857142856,
+    "hits": 40,
+    "expected_false_positives_if_all_null": 4.0,
+    "power_alpha_0.3": 0.09317897186077206,
+    "power_alpha_0.5": 0.21119740453070746,
+    "power_alpha_0.8": 0.49061048760669823
+   },
+   {
+    "rule": "BH q=0.05（现用）",
+    "threshold": 0.006696428571428571,
+    "effective_threshold": 0.006696428571428571,
+    "hits": 30,
+    "expected_false_positives_if_all_null": 1.5,
+    "power_alpha_0.3": 0.045093413999265364,
+    "power_alpha_0.5": 0.11994611805824074,
+    "power_alpha_0.8": 0.3458603773684963
+   },
+   {
+    "rule": "BH q=0.01",
+    "threshold": null,
+    "effective_threshold": 0.0,
+    "hits": 0,
+    "expected_false_positives_if_all_null": 0.0,
+    "power_alpha_0.3": 0.0,
+    "power_alpha_0.5": 0.0,
+    "power_alpha_0.8": 0.0
+   },
+   {
+    "rule": "Bonferroni 0.05/N（现用）",
+    "threshold": 0.00022321428571428573,
+    "effective_threshold": 0.00022321428571428573,
+    "hits": 0,
+    "expected_false_positives_if_all_null": 0.05,
+    "power_alpha_0.3": 0.0031450522924673097,
+    "power_alpha_0.5": 0.013445188189628254,
+    "power_alpha_0.8": 0.0757333216572329
+   },
+   {
+    "rule": "自定义 p<0.001",
+    "threshold": 0.001,
+    "effective_threshold": 0.001,
+    "hits": 9,
+    "expected_false_positives_if_all_null": 0.224,
+    "power_alpha_0.3": 0.010402707467694006,
+    "power_alpha_0.5": 0.03653924038859058,
+    "power_alpha_0.8": 0.15538563450599285
+   },
+   {
+    "rule": "自定义 p<1e-4",
+    "threshold": 0.0001,
+    "effective_threshold": 0.0001,
+    "hits": 0,
+    "expected_false_positives_if_all_null": 0.0224,
+    "power_alpha_0.3": 0.00163957226840028,
+    "power_alpha_0.5": 0.007736290213776309,
+    "power_alpha_0.8": 0.05025468758293128
+   }
+  ],
+  "sample_need": [
+   {
+    "trials": "N=1（不校正）",
+    "n": 1,
+    "bonferroni": 0.05,
+    "alpha_min_at_power_0.8": 0.9578896927148207,
+    "T_years_needed_for_alpha_0.5": 24.730228928079057,
+    "T_years_needed_for_alpha_0.8": 9.66024567503088
+   },
+   {
+    "trials": "N=10",
+    "n": 10,
+    "bonferroni": 0.005,
+    "alpha_min_at_power_0.8": 1.3165388063410137,
+    "T_years_needed_for_alpha_0.5": 46.71587269469671,
+    "T_years_needed_for_alpha_0.8": 18.2483877713659
+   },
+   {
+    "trials": "N=50",
+    "n": 50,
+    "bonferroni": 0.001,
+    "alpha_min_at_power_0.8": 1.5147074433672876,
+    "T_years_needed_for_alpha_0.5": 61.83788903188676,
+    "T_years_needed_for_alpha_0.8": 24.15542540308076
+   },
+   {
+    "trials": "N=223（当前库）",
+    "n": 224,
+    "bonferroni": 0.00022321428571428573,
+    "alpha_min_at_power_0.8": 1.6768030523311728,
+    "T_years_needed_for_alpha_0.5": 75.78115988523047,
+    "T_years_needed_for_alpha_0.8": 29.602015580168146
+   },
+   {
+    "trials": "N=1000",
+    "n": 1000,
+    "bonferroni": 5e-05,
+    "alpha_min_at_power_0.8": 1.8230380058652553,
+    "T_years_needed_for_alpha_0.5": 89.57536405187182,
+    "T_years_needed_for_alpha_0.8": 34.99037658276243
+   }
+  ],
+  "note": "p 值为单边正态近似（H0: 夏普≤0）；power 用 σ=√(252/T) 的正态近似，未考虑试验间相关性，因此真实 power 略高于表中值。"
+ },
+ "corr": {
+  "item": "corr",
+  "n_strategies": 18,
+  "common_days": 1917,
+  "common_first": "2019-01-03",
+  "common_last": "2026-11-30",
+  "coverage": {
+   "accrual_quality": {
+    "n": 1917,
+    "common": 1917,
+    "first": "2019-01-03",
+    "last": "2026-11-30",
+    "periods_reported": 1917
+   },
+   "buy_hold": {
+    "n": 1917,
+    "common": 1917,
+    "first": "2019-01-03",
+    "last": "2026-11-30",
+    "periods_reported": 1917
+   },
+   "dual_ma": {
+    "n": 1917,
+    "common": 1917,
+    "first": "2019-01-03",
+    "last": "2026-11-30",
+    "periods_reported": 1917
+   },
+   "earnings_accel": {
+    "n": 1917,
+    "common": 1917,
+    "first": "2019-01-03",
+    "last": "2026-11-30",
+    "periods_reported": 1917
+   },
+   "index_ma_timing": {
+    "n": 1917,
+    "common": 1917,
+    "first": "2019-01-03",
+    "last": "2026-11-30",
+    "periods_reported": 1917
+   },
+   "low_vol": {
+    "n": 1917,
+    "common": 1917,
+    "first": "2019-01-03",
+    "last": "2026-11-30",
+    "periods_reported": 1917
+   },
+   "max_lottery": {
+    "n": 1917,
+    "common": 1917,
+    "first": "2019-01-03",
+    "last": "2026-11-30",
+    "periods_reported": 1917
+   },
+   "mom_20d": {
+    "n": 1917,
+    "common": 1917,
+    "first": "2019-01-03",
+    "last": "2026-11-30",
+    "periods_reported": 1917
+   },
+   "mom_lowturn": {
+    "n": 1917,
+    "common": 1917,
+    "first": "2019-01-03",
+    "last": "2026-11-30",
+    "periods_reported": 1917
+   },
+   "multi_factor": {
+    "n": 1917,
+    "common": 1917,
+    "first": "2019-01-03",
+    "last": "2026-11-30",
+    "periods_reported": 1917
+   },
+   "quality_value": {
+    "n": 1917,
+    "common": 1917,
+    "first": "2019-01-03",
+    "last": "2026-11-30",
+    "periods_reported": 1917
+   },
+   "reversal_1m": {
+    "n": 1917,
+    "common": 1917,
+    "first": "2019-01-03",
+    "last": "2026-11-30",
+    "periods_reported": 1917
+   },
+   "risk_adj_mom": {
+    "n": 1917,
+    "common": 1917,
+    "first": "2019-01-03",
+    "last": "2026-11-30",
+    "periods_reported": 1917
+   },
+   "rsi_reversal": {
+    "n": 1917,
+    "common": 1917,
+    "first": "2019-01-03",
+    "last": "2026-11-30",
+    "periods_reported": 1917
+   },
+   "state_switch_mom": {
+    "n": 1917,
+    "common": 1917,
+    "first": "2019-01-03",
+    "last": "2026-11-30",
+    "periods_reported": 1917
+   },
+   "trend_filter_mom": {
+    "n": 1917,
+    "common": 1917,
+    "first": "2019-01-03",
+    "last": "2026-11-30",
+    "periods_reported": 1917
+   },
+   "turnover_shock": {
+    "n": 1917,
+    "common": 1917,
+    "first": "2019-01-03",
+    "last": "2026-11-30",
+    "periods_reported": 1917
+   },
+   "value_quality": {
+    "n": 1917,
+    "common": 1917,
+    "first": "2019-01-03",
+    "last": "2026-11-30",
+    "periods_reported": 1917
+   }
+  },
+  "meta": {
+   "accrual_quality": {
+    "run_id": "e05e06fce390ea50",
+    "pool": "hs300",
+    "engine": "loop",
+    "periods": 1917,
+    "annual_return": 0.1745,
+    "first": "2019-01-03",
+    "last": "2026-11-30",
+    "n": 1917,
+    "index_mode": false
+   },
+   "buy_hold": {
+    "run_id": "af70ae9f76cfa6a9",
+    "pool": "hs300",
+    "engine": "loop",
+    "periods": 1917,
+    "annual_return": 0.1558,
+    "first": "2019-01-03",
+    "last": "2026-11-30",
+    "n": 1917,
+    "index_mode": false
+   },
+   "dual_ma": {
+    "run_id": "494339bd9559763e",
+    "pool": "hs300",
+    "engine": "loop",
+    "periods": 1917,
+    "annual_return": 0.0993,
+    "first": "2019-01-03",
+    "last": "2026-11-30",
+    "n": 1917,
+    "index_mode": false
+   },
+   "earnings_accel": {
+    "run_id": "7cc652ea4160df36",
+    "pool": "hs300",
+    "engine": "loop",
+    "periods": 1917,
+    "annual_return": 0.1738,
+    "first": "2019-01-03",
+    "last": "2026-11-30",
+    "n": 1917,
+    "index_mode": false
+   },
+   "index_ma_timing": {
+    "run_id": "17f7189bf87447b5",
+    "pool": "index:000300",
+    "engine": "index",
+    "periods": 1917,
+    "annual_return": -0.012,
+    "first": "2019-01-03",
+    "last": "2026-11-30",
+    "n": 1917,
+    "index_mode": true
+   },
+   "low_vol": {
+    "run_id": "20ed578393177d45",
+    "pool": "hs300",
+    "engine": "loop",
+    "periods": 1917,
+    "annual_return": 0.0424,
+    "first": "2019-01-03",
+    "last": "2026-11-30",
+    "n": 1917,
+    "index_mode": false
+   },
+   "max_lottery": {
+    "run_id": "6933174f235d4fb8",
+    "pool": "hs300",
+    "engine": "loop",
+    "periods": 1917,
+    "annual_return": 0.0205,
+    "first": "2019-01-03",
+    "last": "2026-11-30",
+    "n": 1917,
+    "index_mode": false
+   },
+   "mom_20d": {
+    "run_id": "637d7090d6bfeed4",
+    "pool": "hs300",
+    "engine": "loop",
+    "periods": 1917,
+    "annual_return": 0.1614,
+    "first": "2019-01-03",
+    "last": "2026-11-30",
+    "n": 1917,
+    "index_mode": false
+   },
+   "mom_lowturn": {
+    "run_id": "c3a4c80b0964bc7e",
+    "pool": "hs300",
+    "engine": "loop",
+    "periods": 1917,
+    "annual_return": 0.2715,
+    "first": "2019-01-03",
+    "last": "2026-11-30",
+    "n": 1917,
+    "index_mode": false
+   },
+   "multi_factor": {
+    "run_id": "a7515849fb68758d",
+    "pool": "hs300",
+    "engine": "loop",
+    "periods": 1917,
+    "annual_return": 0.2993,
+    "first": "2019-01-03",
+    "last": "2026-11-30",
+    "n": 1917,
+    "index_mode": false
+   },
+   "quality_value": {
+    "run_id": "dfd02fa529c0f0da",
+    "pool": "hs300",
+    "engine": "loop",
+    "periods": 1917,
+    "annual_return": 0.1055,
+    "first": "2019-01-03",
+    "last": "2026-11-30",
+    "n": 1917,
+    "index_mode": false
+   },
+   "reversal_1m": {
+    "run_id": "b35a2f366198a6d6",
+    "pool": "hs300",
+    "engine": "loop",
+    "periods": 1917,
+    "annual_return": 0.1343,
+    "first": "2019-01-03",
+    "last": "2026-11-30",
+    "n": 1917,
+    "index_mode": false
+   },
+   "risk_adj_mom": {
+    "run_id": "09dcee9887f2a9bd",
+    "pool": "hs300",
+    "engine": "loop",
+    "periods": 1917,
+    "annual_return": 0.137,
+    "first": "2019-01-03",
+    "last": "2026-11-30",
+    "n": 1917,
+    "index_mode": false
+   },
+   "rsi_reversal": {
+    "run_id": "c36418126d27fe1c",
+    "pool": "hs300",
+    "engine": "loop",
+    "periods": 1917,
+    "annual_return": 0.018,
+    "first": "2019-01-03",
+    "last": "2026-11-30",
+    "n": 1917,
+    "index_mode": false
+   },
+   "state_switch_mom": {
+    "run_id": "6675d5f14485100a",
+    "pool": "hs300",
+    "engine": "loop",
+    "periods": 1917,
+    "annual_return": 0.2857,
+    "first": "2019-01-03",
+    "last": "2026-11-30",
+    "n": 1917,
+    "index_mode": false
+   },
+   "trend_filter_mom": {
+    "run_id": "5d510b770dc38e0d",
+    "pool": "hs300",
+    "engine": "loop",
+    "periods": 1917,
+    "annual_return": 0.1461,
+    "first": "2019-01-03",
+    "last": "2026-11-30",
+    "n": 1917,
+    "index_mode": false
+   },
+   "turnover_shock": {
+    "run_id": "ecb1a10d6166dfbe",
+    "pool": "hs300",
+    "engine": "loop",
+    "periods": 1917,
+    "annual_return": 0.0922,
+    "first": "2019-01-03",
+    "last": "2026-11-30",
+    "n": 1917,
+    "index_mode": false
+   },
+   "value_quality": {
+    "run_id": "1bc642250e09e37a",
+    "pool": "hs300",
+    "engine": "loop",
+    "periods": 1917,
+    "annual_return": 0.1296,
+    "first": "2019-01-03",
+    "last": "2026-11-30",
+    "n": 1917,
+    "index_mode": false
+   }
+  },
+  "names": [
+   "accrual_quality",
+   "buy_hold",
+   "dual_ma",
+   "earnings_accel",
+   "index_ma_timing",
+   "low_vol",
+   "max_lottery",
+   "mom_20d",
+   "mom_lowturn",
+   "multi_factor",
+   "quality_value",
+   "reversal_1m",
+   "risk_adj_mom",
+   "rsi_reversal",
+   "state_switch_mom",
+   "trend_filter_mom",
+   "turnover_shock",
+   "value_quality"
+  ],
+  "corr": {
+   "accrual_quality": {
+    "accrual_quality": 1.0,
+    "buy_hold": 0.6684165281778719,
+    "dual_ma": 0.704044426880444,
+    "earnings_accel": 0.589949999683296,
+    "index_ma_timing": 0.581457081195724,
+    "low_vol": 0.5906802914624811,
+    "max_lottery": 0.6335751738252758,
+    "mom_20d": 0.46658723187710904,
+    "mom_lowturn": 0.4581857971785016,
+    "multi_factor": 0.4894760409453233,
+    "quality_value": 0.5999368513955985,
+    "reversal_1m": 0.5676380358473552,
+    "risk_adj_mom": 0.4448813596299318,
+    "rsi_reversal": 0.5939907604935972,
+    "state_switch_mom": 0.4128039836491267,
+    "trend_filter_mom": 0.40696039002708206,
+    "turnover_shock": 0.667532284281172,
+    "value_quality": 0.5746537111176326
+   },
+   "buy_hold": {
+    "accrual_quality": 0.6684165281778719,
+    "buy_hold": 1.0,
+    "dual_ma": 0.8143907258419616,
+    "earnings_accel": 0.7718004971078627,
+    "index_ma_timing": 0.6861087872571241,
+    "low_vol": 0.3539606315357166,
+    "max_lottery": 0.5203095429741937,
+    "mom_20d": 0.6809167608785922,
+    "mom_lowturn": 0.681368346607644,
+    "multi_factor": 0.724667129290199,
+    "quality_value": 0.870413744838368,
+    "reversal_1m": 0.7162325929723266,
+    "risk_adj_mom": 0.7030552170151818,
+    "rsi_reversal": 0.7085953107844705,
+    "state_switch_mom": 0.6274938608693482,
+    "trend_filter_mom": 0.5540714646922463,
+    "turnover_shock": 0.7249651393633059,
+    "value_quality": 0.4698166446948243
+   },
+   "dual_ma": {
+    "accrual_quality": 0.704044426880444,
+    "buy_hold": 0.8143907258419616,
+    "dual_ma": 1.0,
+    "earnings_accel": 0.7021089952811849,
+    "index_ma_timing": 0.7056741485825101,
+    "low_vol": 0.4759461692009708,
+    "max_lottery": 0.4860930663988777,
+    "mom_20d": 0.7623958531101842,
+    "mom_lowturn": 0.763397666652845,
+    "multi_factor": 0.7889665657327881,
+    "quality_value": 0.7068960398573897,
+    "reversal_1m": 0.4864564619386733,
+    "risk_adj_mom": 0.7375314056930148,
+    "rsi_reversal": 0.518609357867854,
+    "state_switch_mom": 0.5995834316730585,
+    "trend_filter_mom": 0.6514967742148242,
+    "turnover_shock": 0.6332189117061998,
+    "value_quality": 0.5149911418825474
+   },
+   "earnings_accel": {
+    "accrual_quality": 0.589949999683296,
+    "buy_hold": 0.7718004971078627,
+    "dual_ma": 0.7021089952811849,
+    "earnings_accel": 1.0,
+    "index_ma_timing": 0.6202381023692309,
+    "low_vol": 0.2921950696652294,
+    "max_lottery": 0.3924416578772805,
+    "mom_20d": 0.597820679541471,
+    "mom_lowturn": 0.5956928406621362,
+    "multi_factor": 0.612189452082449,
+    "quality_value": 0.761429456153204,
+    "reversal_1m": 0.6202639569929134,
+    "risk_adj_mom": 0.6062125849043519,
+    "rsi_reversal": 0.5635868068609695,
+    "state_switch_mom": 0.5397973837052432,
+    "trend_filter_mom": 0.5162555312190668,
+    "turnover_shock": 0.6525629972217565,
+    "value_quality": 0.3865444652300204
+   },
+   "index_ma_timing": {
+    "accrual_quality": 0.581457081195724,
+    "buy_hold": 0.6861087872571241,
+    "dual_ma": 0.7056741485825101,
+    "earnings_accel": 0.6202381023692309,
+    "index_ma_timing": 1.0,
+    "low_vol": 0.4272714723949876,
+    "max_lottery": 0.44886314797634985,
+    "mom_20d": 0.502765149237554,
+    "mom_lowturn": 0.49135057232776747,
+    "multi_factor": 0.5520434543016441,
+    "quality_value": 0.6299759291157317,
+    "reversal_1m": 0.4418756365156473,
+    "risk_adj_mom": 0.5695883599761914,
+    "rsi_reversal": 0.45552575157297026,
+    "state_switch_mom": 0.7155616461088341,
+    "trend_filter_mom": 0.4718758434324731,
+    "turnover_shock": 0.5248854258501237,
+    "value_quality": 0.4230985232016221
+   },
+   "low_vol": {
+    "accrual_quality": 0.5906802914624811,
+    "buy_hold": 0.3539606315357166,
+    "dual_ma": 0.4759461692009708,
+    "earnings_accel": 0.2921950696652294,
+    "index_ma_timing": 0.4272714723949876,
+    "low_vol": 1.0,
+    "max_lottery": 0.7993036923915446,
+    "mom_20d": 0.20807994766799076,
+    "mom_lowturn": 0.1865594704730503,
+    "multi_factor": 0.19271705885184207,
+    "quality_value": 0.28976973717841453,
+    "reversal_1m": 0.29570818898106727,
+    "risk_adj_mom": 0.17028024989624832,
+    "rsi_reversal": 0.39118399833379436,
+    "state_switch_mom": 0.17384732616062074,
+    "trend_filter_mom": 0.12965834861963976,
+    "turnover_shock": 0.4203671946086883,
+    "value_quality": 0.6240176196327654
+   },
+   "max_lottery": {
+    "accrual_quality": 0.6335751738252758,
+    "buy_hold": 0.5203095429741937,
+    "dual_ma": 0.4860930663988777,
+    "earnings_accel": 0.3924416578772805,
+    "index_ma_timing": 0.44886314797634985,
+    "low_vol": 0.7993036923915446,
+    "max_lottery": 1.0,
+    "mom_20d": 0.2586144114873018,
+    "mom_lowturn": 0.24239094416130716,
+    "multi_factor": 0.2491479718735507,
+    "quality_value": 0.4303480697218242,
+    "reversal_1m": 0.5078426719968533,
+    "risk_adj_mom": 0.21711088406367723,
+    "rsi_reversal": 0.5620987966295178,
+    "state_switch_mom": 0.21318930533109814,
+    "trend_filter_mom": 0.14384142048061546,
+    "turnover_shock": 0.5664453669863663,
+    "value_quality": 0.6368382062086081
+   },
+   "mom_20d": {
+    "accrual_quality": 0.46658723187710904,
+    "buy_hold": 0.6809167608785922,
+    "dual_ma": 0.7623958531101842,
+    "earnings_accel": 0.597820679541471,
+    "index_ma_timing": 0.502765149237554,
+    "low_vol": 0.20807994766799076,
+    "max_lottery": 0.2586144114873018,
+    "mom_20d": 1.0,
+    "mom_lowturn": 0.9687504779938039,
+    "multi_factor": 0.7083271198337626,
+    "quality_value": 0.5634786449206353,
+    "reversal_1m": 0.3588457762853631,
+    "risk_adj_mom": 0.6656701578936555,
+    "rsi_reversal": 0.316219876198471,
+    "state_switch_mom": 0.559588259984107,
+    "trend_filter_mom": 0.7148961866521555,
+    "turnover_shock": 0.47448468350028905,
+    "value_quality": 0.2760234491058226
+   },
+   "mom_lowturn": {
+    "accrual_quality": 0.4581857971785016,
+    "buy_hold": 0.681368346607644,
+    "dual_ma": 0.763397666652845,
+    "earnings_accel": 0.5956928406621362,
+    "index_ma_timing": 0.49135057232776747,
+    "low_vol": 0.1865594704730503,
+    "max_lottery": 0.24239094416130716,
+    "mom_20d": 0.9687504779938039,
+    "mom_lowturn": 1.0,
+    "multi_factor": 0.7349263829350833,
+    "quality_value": 0.5668376740006537,
+    "reversal_1m": 0.3641476805768966,
+    "risk_adj_mom": 0.6797248163825218,
+    "rsi_reversal": 0.31634991519278005,
+    "state_switch_mom": 0.5676353124162951,
+    "trend_filter_mom": 0.725965361647153,
+    "turnover_shock": 0.4690997654284987,
+    "value_quality": 0.26776583762421413
+   },
+   "multi_factor": {
+    "accrual_quality": 0.4894760409453233,
+    "buy_hold": 0.724667129290199,
+    "dual_ma": 0.7889665657327881,
+    "earnings_accel": 0.612189452082449,
+    "index_ma_timing": 0.5520434543016441,
+    "low_vol": 0.19271705885184207,
+    "max_lottery": 0.2491479718735507,
+    "mom_20d": 0.7083271198337626,
+    "mom_lowturn": 0.7349263829350833,
+    "multi_factor": 1.0,
+    "quality_value": 0.6310456042955745,
+    "reversal_1m": 0.4279891587044517,
+    "risk_adj_mom": 0.8054311497565096,
+    "rsi_reversal": 0.4394115438510891,
+    "state_switch_mom": 0.591203326506698,
+    "trend_filter_mom": 0.746919046435139,
+    "turnover_shock": 0.4931231120948903,
+    "value_quality": 0.27761679714902554
+   },
+   "quality_value": {
+    "accrual_quality": 0.5999368513955985,
+    "buy_hold": 0.870413744838368,
+    "dual_ma": 0.7068960398573897,
+    "earnings_accel": 0.761429456153204,
+    "index_ma_timing": 0.6299759291157317,
+    "low_vol": 0.28976973717841453,
+    "max_lottery": 0.4303480697218242,
+    "mom_20d": 0.5634786449206353,
+    "mom_lowturn": 0.5668376740006537,
+    "multi_factor": 0.6310456042955745,
+    "quality_value": 1.0,
+    "reversal_1m": 0.6907351651872689,
+    "risk_adj_mom": 0.6274753832844184,
+    "rsi_reversal": 0.644867419353937,
+    "state_switch_mom": 0.5925584121624505,
+    "trend_filter_mom": 0.48576230540300774,
+    "turnover_shock": 0.6517999759266151,
+    "value_quality": 0.4884518231652052
+   },
+   "reversal_1m": {
+    "accrual_quality": 0.5676380358473552,
+    "buy_hold": 0.7162325929723266,
+    "dual_ma": 0.4864564619386733,
+    "earnings_accel": 0.6202639569929134,
+    "index_ma_timing": 0.4418756365156473,
+    "low_vol": 0.29570818898106727,
+    "max_lottery": 0.5078426719968533,
+    "mom_20d": 0.3588457762853631,
+    "mom_lowturn": 0.3641476805768966,
+    "multi_factor": 0.4279891587044517,
+    "quality_value": 0.6907351651872689,
+    "reversal_1m": 1.0,
+    "risk_adj_mom": 0.38067560316391535,
+    "rsi_reversal": 0.7141288260322967,
+    "state_switch_mom": 0.33740076464905555,
+    "trend_filter_mom": 0.2943114587301343,
+    "turnover_shock": 0.692135423334253,
+    "value_quality": 0.4221230882503389
+   },
+   "risk_adj_mom": {
+    "accrual_quality": 0.4448813596299318,
+    "buy_hold": 0.7030552170151818,
+    "dual_ma": 0.7375314056930148,
+    "earnings_accel": 0.6062125849043519,
+    "index_ma_timing": 0.5695883599761914,
+    "low_vol": 0.17028024989624832,
+    "max_lottery": 0.21711088406367723,
+    "mom_20d": 0.6656701578936555,
+    "mom_lowturn": 0.6797248163825218,
+    "multi_factor": 0.8054311497565096,
+    "quality_value": 0.6274753832844184,
+    "reversal_1m": 0.38067560316391535,
+    "risk_adj_mom": 1.0,
+    "rsi_reversal": 0.375559240960471,
+    "state_switch_mom": 0.6079700744480514,
+    "trend_filter_mom": 0.6460722275325627,
+    "turnover_shock": 0.4261285442563458,
+    "value_quality": 0.24635405820696407
+   },
+   "rsi_reversal": {
+    "accrual_quality": 0.5939907604935972,
+    "buy_hold": 0.7085953107844705,
+    "dual_ma": 0.518609357867854,
+    "earnings_accel": 0.5635868068609695,
+    "index_ma_timing": 0.45552575157297026,
+    "low_vol": 0.39118399833379436,
+    "max_lottery": 0.5620987966295178,
+    "mom_20d": 0.316219876198471,
+    "mom_lowturn": 0.31634991519278005,
+    "multi_factor": 0.4394115438510891,
+    "quality_value": 0.644867419353937,
+    "reversal_1m": 0.7141288260322967,
+    "risk_adj_mom": 0.375559240960471,
+    "rsi_reversal": 1.0,
+    "state_switch_mom": 0.30520021864780644,
+    "trend_filter_mom": 0.25687956078013385,
+    "turnover_shock": 0.6637149952185596,
+    "value_quality": 0.4568564088395965
+   },
+   "state_switch_mom": {
+    "accrual_quality": 0.4128039836491267,
+    "buy_hold": 0.6274938608693482,
+    "dual_ma": 0.5995834316730585,
+    "earnings_accel": 0.5397973837052432,
+    "index_ma_timing": 0.7155616461088341,
+    "low_vol": 0.17384732616062074,
+    "max_lottery": 0.21318930533109814,
+    "mom_20d": 0.559588259984107,
+    "mom_lowturn": 0.5676353124162951,
+    "multi_factor": 0.591203326506698,
+    "quality_value": 0.5925584121624505,
+    "reversal_1m": 0.33740076464905555,
+    "risk_adj_mom": 0.6079700744480514,
+    "rsi_reversal": 0.30520021864780644,
+    "state_switch_mom": 1.0,
+    "trend_filter_mom": 0.5657018380959224,
+    "turnover_shock": 0.41104314607791465,
+    "value_quality": 0.23770836080832883
+   },
+   "trend_filter_mom": {
+    "accrual_quality": 0.40696039002708206,
+    "buy_hold": 0.5540714646922463,
+    "dual_ma": 0.6514967742148242,
+    "earnings_accel": 0.5162555312190668,
+    "index_ma_timing": 0.4718758434324731,
+    "low_vol": 0.12965834861963976,
+    "max_lottery": 0.14384142048061546,
+    "mom_20d": 0.7148961866521555,
+    "mom_lowturn": 0.725965361647153,
+    "multi_factor": 0.746919046435139,
+    "quality_value": 0.48576230540300774,
+    "reversal_1m": 0.2943114587301343,
+    "risk_adj_mom": 0.6460722275325627,
+    "rsi_reversal": 0.25687956078013385,
+    "state_switch_mom": 0.5657018380959224,
+    "trend_filter_mom": 1.0,
+    "turnover_shock": 0.38979222229613975,
+    "value_quality": 0.18124319386524418
+   },
+   "turnover_shock": {
+    "accrual_quality": 0.667532284281172,
+    "buy_hold": 0.7249651393633059,
+    "dual_ma": 0.6332189117061998,
+    "earnings_accel": 0.6525629972217565,
+    "index_ma_timing": 0.5248854258501237,
+    "low_vol": 0.4203671946086883,
+    "max_lottery": 0.5664453669863663,
+    "mom_20d": 0.47448468350028905,
+    "mom_lowturn": 0.4690997654284987,
+    "multi_factor": 0.4931231120948903,
+    "quality_value": 0.6517999759266151,
+    "reversal_1m": 0.692135423334253,
+    "risk_adj_mom": 0.4261285442563458,
+    "rsi_reversal": 0.6637149952185596,
+    "state_switch_mom": 0.41104314607791465,
+    "trend_filter_mom": 0.38979222229613975,
+    "turnover_shock": 1.0,
+    "value_quality": 0.48097392680533224
+   },
+   "value_quality": {
+    "accrual_quality": 0.5746537111176326,
+    "buy_hold": 0.4698166446948243,
+    "dual_ma": 0.5149911418825474,
+    "earnings_accel": 0.3865444652300204,
+    "index_ma_timing": 0.4230985232016221,
+    "low_vol": 0.6240176196327654,
+    "max_lottery": 0.6368382062086081,
+    "mom_20d": 0.2760234491058226,
+    "mom_lowturn": 0.26776583762421413,
+    "multi_factor": 0.27761679714902554,
+    "quality_value": 0.4884518231652052,
+    "reversal_1m": 0.4221230882503389,
+    "risk_adj_mom": 0.24635405820696407,
+    "rsi_reversal": 0.4568564088395965,
+    "state_switch_mom": 0.23770836080832883,
+    "trend_filter_mom": 0.18124319386524418,
+    "turnover_shock": 0.48097392680533224,
+    "value_quality": 1.0
+   }
+  },
+  "failed": {},
+  "clusters": [
+   {
+    "members": [
+     "mom_20d",
+     "mom_lowturn"
+    ],
+    "min_abs": 0.9687504779938039,
+    "max_abs": 0.9687504779938039,
+    "pairs": [
+     {
+      "a": "mom_20d",
+      "b": "mom_lowturn",
+      "rho": 0.9688
+     }
+    ]
+   },
+   {
+    "members": [
+     "buy_hold",
+     "quality_value"
+    ],
+    "min_abs": 0.870413744838368,
+    "max_abs": 0.870413744838368,
+    "pairs": [
+     {
+      "a": "buy_hold",
+      "b": "quality_value",
+      "rho": 0.8704
+     }
+    ]
+   },
+   {
+    "members": [
+     "multi_factor",
+     "risk_adj_mom"
+    ],
+    "min_abs": 0.8054311497565096,
+    "max_abs": 0.8054311497565096,
+    "pairs": [
+     {
+      "a": "multi_factor",
+      "b": "risk_adj_mom",
+      "rho": 0.8054
+     }
+    ]
+   }
+  ],
+  "excess_corr": {
+   "accrual_quality": {
+    "accrual_quality": 1.0,
+    "buy_hold": 0.306051849006641,
+    "dual_ma": 0.5125464416727681,
+    "earnings_accel": 0.1444312767038779,
+    "low_vol": 0.6263215382377816,
+    "max_lottery": 0.6036245917226833,
+    "mom_20d": -0.04012018210206691,
+    "mom_lowturn": -0.056497565142654235,
+    "multi_factor": -0.04789764119523209,
+    "quality_value": 0.04614373893894243,
+    "reversal_1m": 0.14248884059345554,
+    "risk_adj_mom": -0.05000886428408508,
+    "rsi_reversal": 0.32984145796272346,
+    "state_switch_mom": 0.11693768484738787,
+    "trend_filter_mom": 0.11605303064946791,
+    "turnover_shock": 0.4316343463735092,
+    "value_quality": 0.5565055536237473
+   },
+   "buy_hold": {
+    "accrual_quality": 0.306051849006641,
+    "buy_hold": 1.0,
+    "dual_ma": 0.412458532375449,
+    "earnings_accel": 0.002649766615208567,
+    "low_vol": 0.5983569119150324,
+    "max_lottery": 0.5530942435674885,
+    "mom_20d": -0.03899325990021192,
+    "mom_lowturn": -0.039107481977465976,
+    "multi_factor": 0.01013364528407243,
+    "quality_value": 0.06350330937949825,
+    "reversal_1m": -0.058980335366715216,
+    "risk_adj_mom": 0.12035486123807218,
+    "rsi_reversal": 0.18848173358607456,
+    "state_switch_mom": 0.25235786717963476,
+    "trend_filter_mom": 0.13267790399243254,
+    "turnover_shock": 0.16024267578337678,
+    "value_quality": 0.4462842228796804
+   },
+   "dual_ma": {
+    "accrual_quality": 0.5125464416727681,
+    "buy_hold": 0.412458532375449,
+    "dual_ma": 1.0,
+    "earnings_accel": 0.17881533933707278,
+    "low_vol": 0.61002786747193,
+    "max_lottery": 0.48668193952209704,
+    "mom_20d": 0.3520446833441865,
+    "mom_lowturn": 0.3507624223909981,
+    "multi_factor": 0.3600114188830738,
+    "quality_value": 0.005665570667253685,
+    "reversal_1m": -0.22541625174123955,
+    "risk_adj_mom": 0.33596436167928995,
+    "rsi_reversal": 0.04208554086468781,
+    "state_switch_mom": 0.31445252174620775,
+    "trend_filter_mom": 0.4275205986895477,
+    "turnover_shock": 0.23210842052372058,
+    "value_quality": 0.49747949164649874
+   },
+   "earnings_accel": {
+    "accrual_quality": 0.1444312767038779,
+    "buy_hold": 0.002649766615208567,
+    "dual_ma": 0.17881533933707278,
+    "earnings_accel": 1.0,
+    "low_vol": 0.06930179688456936,
+    "max_lottery": 0.030870294738013938,
+    "mom_20d": 0.12793814223852684,
+    "mom_lowturn": 0.12298590549236994,
+    "multi_factor": 0.10095092321736393,
+    "quality_value": 0.2471223279286482,
+    "reversal_1m": 0.10505245108970049,
+    "risk_adj_mom": 0.1413615548670082,
+    "rsi_reversal": 0.013901626343402128,
+    "state_switch_mom": 0.11569979653192869,
+    "trend_filter_mom": 0.16356361808137287,
+    "turnover_shock": 0.1813004903982777,
+    "value_quality": 0.06868551404520196
+   },
+   "low_vol": {
+    "accrual_quality": 0.6263215382377816,
+    "buy_hold": 0.5983569119150324,
+    "dual_ma": 0.61002786747193,
+    "earnings_accel": 0.06930179688456936,
+    "low_vol": 1.0,
+    "max_lottery": 0.9220156944378607,
+    "mom_20d": -0.11333470038651285,
+    "mom_lowturn": -0.13457626522826688,
+    "multi_factor": -0.14624876484386823,
+    "quality_value": 0.03434926930208694,
+    "reversal_1m": 0.061882097609532075,
+    "risk_adj_mom": -0.08096945089626653,
+    "rsi_reversal": 0.39754869611024557,
+    "state_switch_mom": 0.2149557624614424,
+    "trend_filter_mom": 0.08969682350112478,
+    "turnover_shock": 0.4033842537178323,
+    "value_quality": 0.7413293453330914
+   },
+   "max_lottery": {
+    "accrual_quality": 0.6036245917226833,
+    "buy_hold": 0.5530942435674885,
+    "dual_ma": 0.48668193952209704,
+    "earnings_accel": 0.030870294738013938,
+    "low_vol": 0.9220156944378607,
+    "max_lottery": 1.0,
+    "mom_20d": -0.17813650796575978,
+    "mom_lowturn": -0.19841817762955044,
+    "multi_factor": -0.22073105551992978,
+    "quality_value": 0.01055167093289932,
+    "reversal_1m": 0.1594249549092281,
+    "risk_adj_mom": -0.16479259170696728,
+    "rsi_reversal": 0.45222320990368886,
+    "state_switch_mom": 0.1298632361937433,
+    "trend_filter_mom": -0.0002093078463897609,
+    "turnover_shock": 0.43887156592227994,
+    "value_quality": 0.7280542960598332
+   },
+   "mom_20d": {
+    "accrual_quality": -0.04012018210206691,
+    "buy_hold": -0.03899325990021192,
+    "dual_ma": 0.3520446833441865,
+    "earnings_accel": 0.12793814223852684,
+    "low_vol": -0.11333470038651285,
+    "max_lottery": -0.17813650796575978,
+    "mom_20d": 1.0,
+    "mom_lowturn": 0.9420248682643557,
+    "multi_factor": 0.43367025581799373,
+    "quality_value": -0.11021796797291478,
+    "reversal_1m": -0.292052186295803,
+    "risk_adj_mom": 0.368080891334038,
+    "rsi_reversal": -0.36478678797438574,
+    "state_switch_mom": 0.19133368585217933,
+    "trend_filter_mom": 0.5264313038524734,
+    "turnover_shock": -0.09558224773265277,
+    "value_quality": -0.11451133704744353
+   },
+   "mom_lowturn": {
+    "accrual_quality": -0.056497565142654235,
+    "buy_hold": -0.039107481977465976,
+    "dual_ma": 0.3507624223909981,
+    "earnings_accel": 0.12298590549236994,
+    "low_vol": -0.13457626522826688,
+    "max_lottery": -0.19841817762955044,
+    "mom_20d": 0.9420248682643557,
+    "mom_lowturn": 1.0,
+    "multi_factor": 0.486012214524156,
+    "quality_value": -0.10071468659045872,
+    "reversal_1m": -0.28123546224215246,
+    "risk_adj_mom": 0.39454926554269004,
+    "rsi_reversal": -0.3661619434191127,
+    "state_switch_mom": 0.203021485160328,
+    "trend_filter_mom": 0.5430930112010031,
+    "turnover_shock": -0.10761452313799355,
+    "value_quality": -0.12811152789666108
+   },
+   "multi_factor": {
+    "accrual_quality": -0.04789764119523209,
+    "buy_hold": 0.01013364528407243,
+    "dual_ma": 0.3600114188830738,
+    "earnings_accel": 0.10095092321736393,
+    "low_vol": -0.14624876484386823,
+    "max_lottery": -0.22073105551992978,
+    "mom_20d": 0.43367025581799373,
+    "mom_lowturn": 0.486012214524156,
+    "multi_factor": 1.0,
+    "quality_value": -0.010512761177148881,
+    "reversal_1m": -0.21795268370394164,
+    "risk_adj_mom": 0.6133348449075348,
+    "rsi_reversal": -0.19708153037430923,
+    "state_switch_mom": 0.21478855860024162,
+    "trend_filter_mom": 0.5721577415153363,
+    "turnover_shock": -0.11936276707963361,
+    "value_quality": -0.14369837326250148
+   },
+   "quality_value": {
+    "accrual_quality": 0.04614373893894243,
+    "buy_hold": 0.06350330937949825,
+    "dual_ma": 0.005665570667253685,
+    "earnings_accel": 0.2471223279286482,
+    "low_vol": 0.03434926930208694,
+    "max_lottery": 0.01055167093289932,
+    "mom_20d": -0.11021796797291478,
+    "mom_lowturn": -0.10071468659045872,
+    "multi_factor": -0.010512761177148881,
+    "quality_value": 1.0,
+    "reversal_1m": 0.14211439150591668,
+    "risk_adj_mom": 0.06015816625822316,
+    "rsi_reversal": 0.05222896819221161,
+    "state_switch_mom": 0.13124302581030822,
+    "trend_filter_mom": 0.0058255567693351095,
+    "turnover_shock": 0.0247538547942285,
+    "value_quality": 0.1893800466394149
+   },
+   "reversal_1m": {
+    "accrual_quality": 0.14248884059345554,
+    "buy_hold": -0.058980335366715216,
+    "dual_ma": -0.22541625174123955,
+    "earnings_accel": 0.10505245108970049,
+    "low_vol": 0.061882097609532075,
+    "max_lottery": 0.1594249549092281,
+    "mom_20d": -0.292052186295803,
+    "mom_lowturn": -0.28123546224215246,
+    "multi_factor": -0.21795268370394164,
+    "quality_value": 0.14211439150591668,
+    "reversal_1m": 1.0,
+    "risk_adj_mom": -0.25909328098712436,
+    "rsi_reversal": 0.3787954398054216,
+    "state_switch_mom": -0.21001673186118025,
+    "trend_filter_mom": -0.19382735374972004,
+    "turnover_shock": 0.3176791431609675,
+    "value_quality": 0.12840612759725628
+   },
+   "risk_adj_mom": {
+    "accrual_quality": -0.05000886428408508,
+    "buy_hold": 0.12035486123807218,
+    "dual_ma": 0.33596436167928995,
+    "earnings_accel": 0.1413615548670082,
+    "low_vol": -0.08096945089626653,
+    "max_lottery": -0.16479259170696728,
+    "mom_20d": 0.368080891334038,
+    "mom_lowturn": 0.39454926554269004,
+    "multi_factor": 0.6133348449075348,
+    "quality_value": 0.06015816625822316,
+    "reversal_1m": -0.25909328098712436,
+    "risk_adj_mom": 1.0,
+    "rsi_reversal": -0.2416605088145745,
+    "state_switch_mom": 0.29062371896924605,
+    "trend_filter_mom": 0.42643368512773927,
+    "turnover_shock": -0.17611688916786677,
+    "value_quality": -0.11204728070671068
+   },
+   "rsi_reversal": {
+    "accrual_quality": 0.32984145796272346,
+    "buy_hold": 0.18848173358607456,
+    "dual_ma": 0.04208554086468781,
+    "earnings_accel": 0.013901626343402128,
+    "low_vol": 0.39754869611024557,
+    "max_lottery": 0.45222320990368886,
+    "mom_20d": -0.36478678797438574,
+    "mom_lowturn": -0.3661619434191127,
+    "multi_factor": -0.19708153037430923,
+    "quality_value": 0.05222896819221161,
+    "reversal_1m": 0.3787954398054216,
+    "risk_adj_mom": -0.2416605088145745,
+    "rsi_reversal": 1.0,
+    "state_switch_mom": -0.14490154925654797,
+    "trend_filter_mom": -0.1796659064977334,
+    "turnover_shock": 0.357094659943393,
+    "value_quality": 0.35340143232609333
+   },
+   "state_switch_mom": {
+    "accrual_quality": 0.11693768484738787,
+    "buy_hold": 0.25235786717963476,
+    "dual_ma": 0.31445252174620775,
+    "earnings_accel": 0.11569979653192869,
+    "low_vol": 0.2149557624614424,
+    "max_lottery": 0.1298632361937433,
+    "mom_20d": 0.19133368585217933,
+    "mom_lowturn": 0.203021485160328,
+    "multi_factor": 0.21478855860024162,
+    "quality_value": 0.13124302581030822,
+    "reversal_1m": -0.21001673186118025,
+    "risk_adj_mom": 0.29062371896924605,
+    "rsi_reversal": -0.14490154925654797,
+    "state_switch_mom": 1.0,
+    "trend_filter_mom": 0.363336655628632,
+    "turnover_shock": 0.0036812443995671348,
+    "value_quality": 0.11237635700231215
+   },
+   "trend_filter_mom": {
+    "accrual_quality": 0.11605303064946791,
+    "buy_hold": 0.13267790399243254,
+    "dual_ma": 0.4275205986895477,
+    "earnings_accel": 0.16356361808137287,
+    "low_vol": 0.08969682350112478,
+    "max_lottery": -0.0002093078463897609,
+    "mom_20d": 0.5264313038524734,
+    "mom_lowturn": 0.5430930112010031,
+    "multi_factor": 0.5721577415153363,
+    "quality_value": 0.0058255567693351095,
+    "reversal_1m": -0.19382735374972004,
+    "risk_adj_mom": 0.42643368512773927,
+    "rsi_reversal": -0.1796659064977334,
+    "state_switch_mom": 0.363336655628632,
+    "trend_filter_mom": 1.0,
+    "turnover_shock": 0.014051127598311048,
+    "value_quality": 0.009283592595055299
+   },
+   "turnover_shock": {
+    "accrual_quality": 0.4316343463735092,
+    "buy_hold": 0.16024267578337678,
+    "dual_ma": 0.23210842052372058,
+    "earnings_accel": 0.1813004903982777,
+    "low_vol": 0.4033842537178323,
+    "max_lottery": 0.43887156592227994,
+    "mom_20d": -0.09558224773265277,
+    "mom_lowturn": -0.10761452313799355,
+    "multi_factor": -0.11936276707963361,
+    "quality_value": 0.0247538547942285,
+    "reversal_1m": 0.3176791431609675,
+    "risk_adj_mom": -0.17611688916786677,
+    "rsi_reversal": 0.357094659943393,
+    "state_switch_mom": 0.0036812443995671348,
+    "trend_filter_mom": 0.014051127598311048,
+    "turnover_shock": 1.0,
+    "value_quality": 0.36768156657853757
+   },
+   "value_quality": {
+    "accrual_quality": 0.5565055536237473,
+    "buy_hold": 0.4462842228796804,
+    "dual_ma": 0.49747949164649874,
+    "earnings_accel": 0.06868551404520196,
+    "low_vol": 0.7413293453330914,
+    "max_lottery": 0.7280542960598332,
+    "mom_20d": -0.11451133704744353,
+    "mom_lowturn": -0.12811152789666108,
+    "multi_factor": -0.14369837326250148,
+    "quality_value": 0.1893800466394149,
+    "reversal_1m": 0.12840612759725628,
+    "risk_adj_mom": -0.11204728070671068,
+    "rsi_reversal": 0.35340143232609333,
+    "state_switch_mom": 0.11237635700231215,
+    "trend_filter_mom": 0.009283592595055299,
+    "turnover_shock": 0.36768156657853757,
+    "value_quality": 1.0
+   }
+  },
+  "excess_names": [
+   "accrual_quality",
+   "buy_hold",
+   "dual_ma",
+   "earnings_accel",
+   "low_vol",
+   "max_lottery",
+   "mom_20d",
+   "mom_lowturn",
+   "multi_factor",
+   "quality_value",
+   "reversal_1m",
+   "risk_adj_mom",
+   "rsi_reversal",
+   "state_switch_mom",
+   "trend_filter_mom",
+   "turnover_shock",
+   "value_quality"
+  ],
+  "excess_clusters": [
+   {
+    "members": [
+     "mom_20d",
+     "mom_lowturn"
+    ],
+    "min_abs": 0.9420248682643557,
+    "max_abs": 0.9420248682643557,
+    "pairs": [
+     {
+      "a": "mom_20d",
+      "b": "mom_lowturn",
+      "rho": 0.942
+     }
+    ]
+   },
+   {
+    "members": [
+     "low_vol",
+     "max_lottery"
+    ],
+    "min_abs": 0.9220156944378607,
+    "max_abs": 0.9220156944378607,
+    "pairs": [
+     {
+      "a": "low_vol",
+      "b": "max_lottery",
+      "rho": 0.922
+     }
+    ]
+   }
+  ],
+  "excess_pairs_gt_0.8": [
+   {
+    "a": "mom_20d",
+    "b": "mom_lowturn",
+    "rho": 0.9420248682643557
+   },
+   {
+    "a": "low_vol",
+    "b": "max_lottery",
+    "rho": 0.9220156944378607
+   }
+  ],
+  "neff_raw": 2.928745030115351,
+  "eig_raw": [
+   10.07,
+   2.48,
+   1.16,
+   0.78,
+   0.48,
+   0.47
+  ],
+  "neff_excess": 6.718023873714885,
+  "eig_excess": [
+   4.54,
+   3.91,
+   1.42,
+   1.25,
+   0.94,
+   0.75
+  ],
+  "pairs_gt_0.8": [
+   {
+    "a": "mom_20d",
+    "b": "mom_lowturn",
+    "rho": 0.9687504779938039
+   },
+   {
+    "a": "buy_hold",
+    "b": "quality_value",
+    "rho": 0.870413744838368
+   },
+   {
+    "a": "buy_hold",
+    "b": "dual_ma",
+    "rho": 0.8143907258419616
+   },
+   {
+    "a": "multi_factor",
+    "b": "risk_adj_mom",
+    "rho": 0.8054311497565096
+   }
+  ],
+  "pairs_gt_0.95": [
+   {
+    "a": "mom_20d",
+    "b": "mom_lowturn",
+    "rho": 0.9687504779938039
+   }
+  ],
+  "mean_abs_offdiag": 0.52221356794291
+ }
+}
